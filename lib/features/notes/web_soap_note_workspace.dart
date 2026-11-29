@@ -48,7 +48,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
   bool _speechReady = false;
   bool _listening = false;
   bool _finishingDictation = false;
-  String _liveWords = '';
+  final _liveWords = ValueNotifier('');
   SoapSection _activeSection = SoapSection.subjective;
   SoapSection _lastSection = SoapSection.subjective;
 
@@ -57,7 +57,11 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
   Appointment? _appointment;
   String? _practitioner;
   bool _loading = true;
-  bool _saving = false;
+  // Buttons and "n of 4" listen here. A page setState per keystroke relayouts
+  // the visit column, all four fields, and restarts the revision watch.
+  final _chrome = ValueNotifier(0);
+  final _saving = ValueNotifier(false);
+  late final Listenable _headerChrome = Listenable.merge([_chrome, _saving]);
   bool _hydrated = false;
   Timer? _saveDebounce;
   SoapTemplate _template = soapTemplateBlank;
@@ -121,6 +125,9 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
     _objective.dispose();
     _assessment.dispose();
     _plan.dispose();
+    _chrome.dispose();
+    _saving.dispose();
+    _liveWords.dispose();
     super.dispose();
   }
 
@@ -209,12 +216,16 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
     _answers = Map<String, String>.from(envelope.answers);
   }
 
+  void _assignSoap(TextEditingController controller, String next) {
+    if (controller.text != next) controller.text = next;
+  }
+
   void _syncSoapTextFromAnswers() {
     final text = soapTextFromAnswers(_typedFields, _answers);
-    _subjective.text = text.subjective;
-    _objective.text = text.objective;
-    _assessment.text = text.assessment;
-    _plan.text = text.plan;
+    _assignSoap(_subjective, text.subjective);
+    _assignSoap(_objective, text.objective);
+    _assignSoap(_assessment, text.assessment);
+    _assignSoap(_plan, text.plan);
   }
 
   void _applyTypedFields(
@@ -242,10 +253,15 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
   }
 
   void _onTypedAnswer(String fieldId, String value) {
-    setState(() {
-      _answers[fieldId] = value;
-      _syncSoapTextFromAnswers();
-    });
+    _answers[fieldId] = value;
+    _syncSoapTextFromAnswers();
+    _chrome.value++;
+    _scheduleSave();
+  }
+
+  /// Free-text fields already show the keystroke. Chrome listens to [_chrome].
+  void _onSoapEdited(String _) {
+    _chrome.value++;
     _scheduleSave();
   }
 
@@ -269,19 +285,22 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
     _saveDebounce = Timer(const Duration(milliseconds: 400), _autosave);
   }
 
-  Future<void> _refreshNoteRow() async {
+  Future<void> _refreshNoteRow({bool rebuild = true}) async {
     final id = _note?.id;
     if (id == null || !mounted) return;
     final fresh = await AppDatabaseProvider.of(context).getNote(id);
     if (!mounted || fresh == null) return;
-    setState(() => _note = fresh);
+    // Autosave of a published note flips it back to draft; the chip must follow.
+    final statusChanged = _note?.status != fresh.status;
+    _note = fresh;
+    if (rebuild || statusChanged) setState(() {});
   }
 
   /// Silent debounce — updates live body only (no revision).
   Future<void> _autosave() async {
     final note = _note;
     if (note == null) return;
-    setState(() => _saving = true);
+    _saving.value = true;
     final db = AppDatabaseProvider.of(context);
     await db.updateNoteSoap(
       id: note.id,
@@ -292,16 +311,16 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       addendum: _addendumPayload,
     );
     if (!mounted) return;
-    await _refreshNoteRow();
+    await _refreshNoteRow(rebuild: false);
     if (!mounted) return;
-    setState(() => _saving = false);
+    _saving.value = false;
   }
 
   Future<void> _saveDraft() async {
     final note = _note;
     if (note == null) return;
     _saveDebounce?.cancel();
-    setState(() => _saving = true);
+    _saving.value = true;
     final db = AppDatabaseProvider.of(context);
     await db.saveDraftWithRevision(
       id: note.id,
@@ -312,16 +331,14 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       addendum: _addendumPayload,
     );
     if (!mounted) return;
-    await _refreshNoteRow();
+    await _refreshNoteRow(rebuild: false);
     if (!mounted) return;
-    setState(() {
-      _captureSoapBaseline();
-      _saving = false;
-    });
+    _captureSoapBaseline();
+    _saving.value = false;
     showPelviSnackBar(context, 'Draft saved.');
   }
 
-  bool get _saveDraftDisabled => _saving || !_isDirty;
+  bool get _saveDraftDisabled => _saving.value || !_isDirty;
 
   bool get _publishDisabled {
     final note = _note;
@@ -337,7 +354,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
     final note = _note;
     if (note == null) return;
     _saveDebounce?.cancel();
-    setState(() => _saving = true);
+    _saving.value = true;
     final db = AppDatabaseProvider.of(context);
     final result = await db.publishNote(
       id: note.id,
@@ -348,14 +365,13 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       addendum: _addendumPayload,
     );
     if (!mounted) return;
-    await _refreshNoteRow();
+    await _refreshNoteRow(rebuild: false);
     if (!mounted) return;
-    setState(() {
-      if (result == PublishNoteResult.published) {
-        _captureSoapBaseline();
-      }
-      _saving = false;
-    });
+    if (result == PublishNoteResult.published) {
+      _captureSoapBaseline();
+    }
+    _saving.value = false;
+    setState(() {});
     switch (result) {
       case PublishNoteResult.published:
         showPelviSnackBar(context, 'Published.');
@@ -551,12 +567,13 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       return;
     }
     if (!await _ensureSpeech()) return;
-    _liveWords = '';
+    _liveWords.value = '';
     setState(() => _listening = true);
     await _speech.listen(
       onResult: (r) {
+        // Partials only refresh the transcript line.
         if (!mounted) return;
-        setState(() => _liveWords = r.recognizedWords);
+        _liveWords.value = r.recognizedWords;
       },
       listenOptions: SpeechListenOptions(
         listenMode: ListenMode.dictation,
@@ -573,8 +590,8 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       if (_speech.isListening) await _speech.stop();
       if (!mounted) return;
       setState(() => _listening = false);
-      final text = _liveWords.trim();
-      _liveWords = '';
+      final text = _liveWords.value.trim();
+      _liveWords.value = '';
       if (text.isEmpty) {
         showPelviSnackBar(context, 'Nothing heard. Try again.');
         return;
@@ -588,6 +605,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
       final c = _controllerFor(result.section);
       c.text = appendSoapTranscript(c.text, result.text);
       _lastSection = result.section;
+      _chrome.value++;
       _scheduleSave();
       showPelviSnackBar(context, 'Appended to ${result.section.label}.');
     } finally {
@@ -647,7 +665,6 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
 
     final client = _client;
     final when = _appointment?.startsAt ?? note.noteDate;
-    final filled = _filledSectionCount;
 
     return ColoredBox(
       color: c.canvas,
@@ -664,7 +681,8 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                       appointment: _appointment,
                       practitioner: _practitioner,
                       active: _activeSection,
-                      filledCount: filled,
+                      chrome: _chrome,
+                      filledCount: () => _filledSectionCount,
                       onSelectSection: _selectSection,
                       onOpenClient: _goToClientProfile,
                     ),
@@ -684,10 +702,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                       objectiveFocus: _objectiveFocus,
                       assessmentFocus: _assessmentFocus,
                       planFocus: _planFocus,
-                      onChanged: (_) {
-                        setState(() {});
-                        _scheduleSave();
-                      },
+                      onChanged: _onSoapEdited,
                       onPickTemplate: _pickTemplate,
                       onCopyLast: _copyLastNote,
                       onDictate: _toggleMic,
@@ -695,7 +710,8 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                     const SizedBox(height: 24),
                     _ContextColumn(
                       noteId: note.id,
-                      filledCount: filled,
+                      chrome: _chrome,
+                      filledCount: () => _filledSectionCount,
                       saving: _saving,
                       noteStatus: note.status,
                       onRestoreRevision: _confirmRestoreRevision,
@@ -713,7 +729,8 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                         appointment: _appointment,
                         practitioner: _practitioner,
                         active: _activeSection,
-                        filledCount: filled,
+                        chrome: _chrome,
+                        filledCount: () => _filledSectionCount,
                         onSelectSection: _selectSection,
                         onOpenClient: _goToClientProfile,
                       ),
@@ -735,10 +752,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                         objectiveFocus: _objectiveFocus,
                         assessmentFocus: _assessmentFocus,
                         planFocus: _planFocus,
-                        onChanged: (_) {
-                          setState(() {});
-                          _scheduleSave();
-                        },
+                        onChanged: _onSoapEdited,
                         onPickTemplate: _pickTemplate,
                         onCopyLast: _copyLastNote,
                         onDictate: _toggleMic,
@@ -749,7 +763,8 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
                       width: 258,
                       child: _ContextColumn(
                         noteId: note.id,
-                        filledCount: filled,
+                        chrome: _chrome,
+                        filledCount: () => _filledSectionCount,
                         saving: _saving,
                         noteStatus: note.status,
                         onRestoreRevision: _confirmRestoreRevision,
@@ -764,10 +779,11 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _PageHeader(
+                  chrome: _headerChrome,
                   saving: _saving,
                   status: note.status,
-                  saveDraftDisabled: _saveDraftDisabled,
-                  publishDisabled: _publishDisabled,
+                  saveDraftDisabled: () => _saveDraftDisabled,
+                  publishDisabled: () => _publishDisabled,
                   onSaveDraft: _saveDraft,
                   onPublish: _publish,
                   onCrumbAncestor: client == null ? null : _onSoapCrumbAncestor,
@@ -785,6 +801,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
 
 class _PageHeader extends StatelessWidget {
   const _PageHeader({
+    required this.chrome,
     required this.saving,
     required this.status,
     required this.saveDraftDisabled,
@@ -794,10 +811,11 @@ class _PageHeader extends StatelessWidget {
     this.onCrumbAncestor,
   });
 
-  final bool saving;
+  final Listenable chrome;
+  final ValueListenable<bool> saving;
   final NoteStatus status;
-  final bool saveDraftDisabled;
-  final bool publishDisabled;
+  final bool Function() saveDraftDisabled;
+  final bool Function() publishDisabled;
   final VoidCallback onSaveDraft;
   final VoidCallback onPublish;
   final ValueChanged<int>? onCrumbAncestor;
@@ -826,15 +844,55 @@ class _PageHeader extends StatelessWidget {
             ),
           ),
         ),
-        DesktopOutlineAction(
-          label: saving ? 'Saving…' : 'Save draft',
-          onPressed: saveDraftDisabled ? null : onSaveDraft,
-        ),
-        DesktopFilledAction(
-          label: 'Publish',
-          onPressed: saving || publishDisabled ? null : onPublish,
+        ListenableBuilder(
+          listenable: chrome,
+          builder: (context, _) {
+            final savingNow = saving.value;
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                DesktopOutlineAction(
+                  label: savingNow ? 'Saving…' : 'Save draft',
+                  onPressed: saveDraftDisabled() ? null : onSaveDraft,
+                ),
+                const SizedBox(width: DesktopChromeButtons.gap),
+                DesktopFilledAction(
+                  label: 'Publish',
+                  onPressed: savingNow || publishDisabled() ? null : onPublish,
+                ),
+              ],
+            );
+          },
         ),
       ],
+    );
+  }
+}
+
+class _ClinicalCount extends StatelessWidget {
+  const _ClinicalCount({
+    required this.listenable,
+    required this.filledCount,
+    required this.message,
+    required this.fontSize,
+  });
+
+  final Listenable listenable;
+  final int Function() filledCount;
+  final String Function(int count) message;
+  final double fontSize;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    final style = TextStyle(
+      fontSize: fontSize,
+      height: 1.5,
+      color: c.inkMuted,
+    );
+    return ListenableBuilder(
+      listenable: listenable,
+      builder: (context, _) => Text(message(filledCount()), style: style),
     );
   }
 }
@@ -846,6 +904,7 @@ class _VisitColumn extends StatelessWidget {
     required this.appointment,
     required this.practitioner,
     required this.active,
+    required this.chrome,
     required this.filledCount,
     required this.onSelectSection,
     required this.onOpenClient,
@@ -856,7 +915,8 @@ class _VisitColumn extends StatelessWidget {
   final Appointment? appointment;
   final String? practitioner;
   final SoapSection active;
-  final int filledCount;
+  final Listenable chrome;
+  final int Function() filledCount;
   final ValueChanged<SoapSection> onSelectSection;
   final VoidCallback onOpenClient;
 
@@ -977,13 +1037,11 @@ class _VisitColumn extends StatelessWidget {
           const SizedBox(height: 6),
         ],
         const SizedBox(height: 4),
-        Text(
-          '$filledCount of 4 sections contain clinical text.',
-          style: TextStyle(
-            fontSize: 11,
-            height: 1.5,
-            color: c.inkMuted,
-          ),
+        _ClinicalCount(
+          listenable: chrome,
+          filledCount: filledCount,
+          fontSize: 11,
+          message: (n) => '$n of 4 sections contain clinical text.',
         ),
       ],
     );
@@ -1119,7 +1177,7 @@ class _EditorColumn extends StatelessWidget {
   });
 
   final bool listening;
-  final String liveWords;
+  final ValueListenable<String> liveWords;
   final String templateLabel;
   final List<TemplateField> typedFields;
   final Map<String, String> answers;
@@ -1275,9 +1333,12 @@ class _EditorColumn extends StatelessWidget {
           if (listening)
             Padding(
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
-              child: Text(
-                liveWords.isEmpty ? 'Listening…' : liveWords,
-                style: TextStyle(fontSize: 13, color: c.pink700),
+              child: ValueListenableBuilder<String>(
+                valueListenable: liveWords,
+                builder: (context, words, _) => Text(
+                  words.isEmpty ? 'Listening…' : words,
+                  style: TextStyle(fontSize: 13, color: c.pink700),
+                ),
               ),
             ),
           Padding(
@@ -1466,6 +1527,7 @@ class _SoapSectionField extends StatelessWidget {
 class _ContextColumn extends StatelessWidget {
   const _ContextColumn({
     required this.noteId,
+    required this.chrome,
     required this.filledCount,
     required this.saving,
     required this.noteStatus,
@@ -1473,8 +1535,9 @@ class _ContextColumn extends StatelessWidget {
   });
 
   final int noteId;
-  final int filledCount;
-  final bool saving;
+  final Listenable chrome;
+  final int Function() filledCount;
+  final ValueListenable<bool> saving;
   final NoteStatus noteStatus;
   final ValueChanged<NoteRevision> onRestoreRevision;
 
@@ -1528,49 +1591,21 @@ class _ContextColumn extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 8),
-              Text(
-                filledCount == 0
+              _ClinicalCount(
+                listenable: chrome,
+                filledCount: filledCount,
+                fontSize: 12,
+                message: (n) => n == 0
                     ? 'No clinical text in the editor yet.'
-                    : '$filledCount of 4 sections have clinical text.',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: c.inkMuted,
-                ),
+                    : '$n of 4 sections have clinical text.',
               ),
               const SizedBox(height: 14),
               Divider(height: 1, color: c.border),
               const SizedBox(height: 10),
-              StreamBuilder<List<NoteRevision>>(
-                stream: AppDatabaseProvider.of(context)
-                    .watchNoteRevisions(noteId),
-                builder: (context, snap) {
-                  final rows = snap.data ?? const <NoteRevision>[];
-                  if (rows.isEmpty) {
-                    return Text(
-                      saving
-                          ? 'Saving on this device…'
-                          : 'Save draft or Publish to keep a version here.',
-                      style: TextStyle(
-                        fontSize: 11,
-                        height: 1.5,
-                        color: c.inkMuted,
-                      ),
-                    );
-                  }
-                  return Column(
-                    children: [
-                      for (var i = 0; i < rows.length; i++) ...[
-                        if (i > 0) const SizedBox(height: 8),
-                        _RevisionRow(
-                          revision: rows[i],
-                          previous: i + 1 < rows.length ? rows[i + 1] : null,
-                          onTap: () => onRestoreRevision(rows[i]),
-                        ),
-                      ],
-                    ],
-                  );
-                },
+              _NoteRevisions(
+                noteId: noteId,
+                saving: saving,
+                onRestoreRevision: onRestoreRevision,
               ),
             ],
           ),
@@ -1585,6 +1620,87 @@ class _ContextColumn extends StatelessWidget {
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Keeps one [AppDatabase.watchNoteRevisions] subscription for [noteId].
+/// Creating the stream in the workspace build restarts the query on setState,
+/// and a cached single-subscription stream breaks when the wide/narrow tree
+/// swaps this widget.
+class _NoteRevisions extends StatefulWidget {
+  const _NoteRevisions({
+    required this.noteId,
+    required this.saving,
+    required this.onRestoreRevision,
+  });
+
+  final int noteId;
+  final ValueListenable<bool> saving;
+  final ValueChanged<NoteRevision> onRestoreRevision;
+
+  @override
+  State<_NoteRevisions> createState() => _NoteRevisionsState();
+}
+
+class _NoteRevisionsState extends State<_NoteRevisions> {
+  Stream<List<NoteRevision>>? _revisions;
+  int? _noteId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ensureStream();
+  }
+
+  @override
+  void didUpdateWidget(_NoteRevisions old) {
+    super.didUpdateWidget(old);
+    if (old.noteId != widget.noteId) _ensureStream();
+  }
+
+  void _ensureStream() {
+    if (_revisions != null && _noteId == widget.noteId) return;
+    _noteId = widget.noteId;
+    _revisions =
+        AppDatabaseProvider.of(context).watchNoteRevisions(widget.noteId);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return StreamBuilder<List<NoteRevision>>(
+      stream: _revisions,
+      builder: (context, snap) {
+        final rows = snap.data ?? const <NoteRevision>[];
+        if (rows.isEmpty) {
+          return ValueListenableBuilder<bool>(
+            valueListenable: widget.saving,
+            builder: (context, savingNow, _) => Text(
+              savingNow
+                  ? 'Saving on this device…'
+                  : 'Save draft or Publish to keep a version here.',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                color: c.inkMuted,
+              ),
+            ),
+          );
+        }
+        return Column(
+          children: [
+            for (var i = 0; i < rows.length; i++) ...[
+              if (i > 0) const SizedBox(height: 8),
+              _RevisionRow(
+                revision: rows[i],
+                previous: i + 1 < rows.length ? rows[i + 1] : null,
+                onTap: () => widget.onRestoreRevision(rows[i]),
+              ),
+            ],
+          ],
+        );
+      },
     );
   }
 }
