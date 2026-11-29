@@ -829,7 +829,7 @@ class _HistoryPane extends StatefulWidget {
 
   final ValueListenable<List<Appointment>> appts;
   final ValueListenable<List<Note>> notes;
-  final ValueListenable<int?> selectedId;
+  final ValueNotifier<int?> selectedId;
 
   @override
   State<_HistoryPane> createState() => _HistoryPaneState();
@@ -888,7 +888,7 @@ class _ApptHistoryList extends StatefulWidget {
   const _ApptHistoryList({required this.appts, required this.selectedId});
 
   final ValueListenable<List<Appointment>> appts;
-  final ValueListenable<int?> selectedId;
+  final ValueNotifier<int?> selectedId;
 
   @override
   State<_ApptHistoryList> createState() => _ApptHistoryListState();
