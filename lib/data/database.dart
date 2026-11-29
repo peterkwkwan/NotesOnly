@@ -80,6 +80,37 @@ class AppointmentConflictException implements Exception {
   String toString() => 'AppointmentConflictException';
 }
 
+/// SQLite `trim(x, chars)` with Dart [String.trim] whitespace.
+class _DartTrim extends Expression<String> {
+  _DartTrim(this.expr);
+
+  final Expression<String> expr;
+
+  @override
+  void writeInto(GenerationContext context) {
+    context.buffer.write('trim(');
+    expr.writeInto(context);
+    context.buffer.write(', ');
+    const Constant(AppDatabase._dartTrimChars).writeInto(context);
+    context.buffer.write(')');
+  }
+}
+
+Expression<bool> _sqlBlank(Expression<String> column) =>
+    _DartTrim(column).equals('');
+
+bool _sameDraftRows(
+  List<({Note note, Client client})> a,
+  List<({Note note, Client client})> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (a[i].note != b[i].note || a[i].client != b[i].client) return false;
+  }
+  return true;
+}
+
 /// Appointment lifecycle statuses for MVP.
 enum AppointmentStatus {
   scheduled,
@@ -2255,13 +2286,23 @@ class AppDatabase extends _$AppDatabase {
   }
 
   /// Empty S/O/A/P notes (web Today “Open SOAP drafts”), newest first.
+  ///
+  /// SQL trim uses the same whitespace set as [String.trim], so a filled note
+  /// save does not pull every SOAP body into Dart.
   Stream<List<({Note note, Client client})>> watchOpenSoapDrafts({
     int limit = 20,
   }) {
     final query = select(notes).join([
       innerJoin(clients, clients.id.equalsExp(notes.clientId)),
     ])
-      ..where(notes.deletedAt.isNull() & clients.deletedAt.isNull())
+      ..where(
+        notes.deletedAt.isNull() &
+            clients.deletedAt.isNull() &
+            _sqlBlank(notes.subjective) &
+            _sqlBlank(notes.objective) &
+            _sqlBlank(notes.assessment) &
+            _sqlBlank(notes.plan),
+      )
       ..orderBy([OrderingTerm.desc(notes.updatedAt)]);
     return query.watch().map((rows) {
       final out = <({Note note, Client client})>[];
@@ -2272,7 +2313,7 @@ class AppDatabase extends _$AppDatabase {
         if (out.length >= limit) break;
       }
       return out;
-    });
+    }).distinct(_sameDraftRows);
   }
 
   /// Next non-cancelled appointment for [practitionerUid] on/after [day]
@@ -2314,6 +2355,14 @@ class AppDatabase extends _$AppDatabase {
         note.assessment.trim().isEmpty &&
         note.plan.trim().isEmpty;
   }
+
+  /// Dart [String.trim] whitespace plus BOM. SQLite `trim(x)` only strips
+  /// U+0020, which would drop newline-only drafts from [watchOpenSoapDrafts].
+  static const _dartTrimChars =
+      '\u0009\u000A\u000B\u000C\u000D\u0020\u0085\u00A0\u1680'
+      '\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200A'
+      '\u2028\u2029\u202F\u205F\u3000\uFEFF';
+
 
   /// Copy S/O/A/P (+ typed answers envelope) from [source] into [targetId].
   Future<bool> copySoapIntoNote({
