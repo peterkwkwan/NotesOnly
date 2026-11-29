@@ -67,12 +67,38 @@ class WebClientProfile extends StatefulWidget {
 }
 
 class _WebClientProfileState extends State<WebClientProfile> {
-  _HistoryTab _tab = _HistoryTab.appointments;
-  int? _selectedApptId;
   final _draft = _ClientDraft();
   bool _editing = false;
   bool _saving = false;
   bool _showRequired = false;
+  Stream<Client?>? _clientStream;
+  int? _clientStreamFor;
+  AppDatabase? _clientStreamDb;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _ensureClientStream();
+  }
+
+  @override
+  void didUpdateWidget(WebClientProfile oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientId != widget.clientId) _ensureClientStream();
+  }
+
+  /// One stable client stream. A new stream in build() resubscribes Drift.
+  void _ensureClientStream() {
+    final db = AppDatabaseProvider.of(context);
+    if (_clientStream != null &&
+        _clientStreamFor == widget.clientId &&
+        identical(_clientStreamDb, db)) {
+      return;
+    }
+    _clientStreamDb = db;
+    _clientStreamFor = widget.clientId;
+    _clientStream = db.watchClient(widget.clientId).distinct();
+  }
 
   @override
   void dispose() {
@@ -158,26 +184,14 @@ class _WebClientProfileState extends State<WebClientProfile> {
     }
   }
 
-  Appointment? _nextAppointment(List<Appointment> appts) {
-    final now = DateTime.now();
-    Appointment? best;
-    for (final a in appts) {
-      if (a.status == AppointmentStatus.cancelled) continue;
-      if (a.startsAt.isBefore(now)) continue;
-      if (best == null || a.startsAt.isBefore(best.startsAt)) best = a;
-    }
-    return best;
-  }
-
   @override
   Widget build(BuildContext context) {
-    final db = AppDatabaseProvider.of(context);
     final c = PelviColors.of(context);
 
     return ColoredBox(
       color: c.canvas,
       child: StreamBuilder<Client?>(
-        stream: db.watchClient(widget.clientId),
+        stream: _clientStream,
         builder: (context, clientSnap) {
           final client = clientSnap.data;
           if (client == null) {
@@ -193,156 +207,60 @@ class _WebClientProfileState extends State<WebClientProfile> {
 
           final name = clientDisplayName(client);
 
-          return StreamBuilder<List<Appointment>>(
-            stream: db.watchAppointmentsForClient(widget.clientId),
-            builder: (context, apptSnap) {
-              final appts = apptSnap.data ?? const <Appointment>[];
-              final selectedId = _selectedApptId ??
-                  (appts.isEmpty ? null : appts.first.id);
-              Appointment? selected;
-              for (final a in appts) {
-                if (a.id == selectedId) {
-                  selected = a;
-                  break;
-                }
-              }
-              final next = _nextAppointment(appts);
-
-              return StreamBuilder<List<Note>>(
-                stream: db.watchNotesForClient(widget.clientId),
-                builder: (context, noteSnap) {
-                  final notes = noteSnap.data ?? const <Note>[];
-                  Note? selectedNote;
-                  if (selected != null) {
-                    for (final n in notes) {
-                      if (n.appointmentId == selected.id) {
-                        selectedNote = n;
-                        break;
-                      }
-                    }
-                  }
-
-                  return StreamBuilder<List<int>>(
-                    stream: db.watchPinnedClientIds(),
-                    builder: (context, pinSnap) {
-                      final pinned =
-                          (pinSnap.data ?? const <int>[]).contains(client.id);
-
-                      return CustomScrollView(
-                        slivers: [
-                          SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(
-                              32,
-                              32,
-                              32,
-                              40,
-                            ),
-                            sliver: SliverList(
-                              delegate: SliverChildListDelegate([
-                                _PageHeading(
-                                  clientName: name,
-                                  editing: _editing,
-                                  saving: _saving,
-                                  onEdit: () => _beginEdit(client),
-                                  onCancel: _cancelEdit,
-                                  onSave: () => _save(client),
-                                  onNewAppt: () {
-                                    Navigator.of(context).push(
-                                      MaterialPageRoute<void>(
-                                        builder: (_) =>
-                                            WebNewAppointmentPage(
-                                          clientId: client.id,
-                                          breadcrumb:
-                                              'Clients / New appointment',
-                                        ),
-                                      ),
-                                    );
-                                  },
-                                ),
-                                const SizedBox(height: 26),
-                                _OverviewCard(
-                                  client: client,
-                                  pinned: pinned,
-                                  next: next,
-                                  editing: _editing,
-                                  draft: _draft,
-                                  showRequired: _showRequired,
-                                  onPhone: client.phone != null &&
-                                          client.phone!.isNotEmpty
-                                      ? () =>
-                                          _onPhoneTap(client.phone!)
-                                      : null,
-                                  onEmail: client.email != null &&
-                                          client.email!.isNotEmpty
-                                      ? () => _launchExternal(
-                                            Uri(
-                                              scheme: 'mailto',
-                                              path: client.email!,
-                                            ),
-                                          )
-                                      : null,
-                                ),
-                                const SizedBox(height: 26),
-                                _WorkspaceRow(
-                                  client: client,
-                                  editing: _editing,
-                                  saving: _saving,
-                                  draft: _draft,
-                                  appts: appts,
-                                  notes: notes,
-                                  tab: _tab,
-                                  selectedApptId: selected?.id,
-                                  selectedAppt: selected,
-                                  selectedNote: selectedNote,
-                                  name: name,
-                                  onTab: (t) =>
-                                      setState(() => _tab = t),
-                                  onSelectAppt: (id) => setState(
-                                    () => _selectedApptId = id,
-                                  ),
-                                  onMute: (v) => db.setRecallMuted(
-                                    client.id,
-                                    v,
-                                  ),
-                                  muteStream:
-                                      db.watchRecallMuted(client.id),
-                                  onEdit: () => _beginEdit(client),
-                                  onSave: () => _save(client),
-                                  onCreateSoap: () {
-                                    final appt = selected;
-                                    if (appt == null) return;
-                                    openNoteForAppointment(
-                                      context,
-                                      appointmentId: appt.id,
-                                      clientId: client.id,
-                                      noteDate: appt.startsAt,
-                                    );
-                                  },
-                                  onEditAppt: selected == null
-                                      ? null
-                                      : () {
-                                          final appt = selected!;
-                                          Navigator.of(context).push(
-                                            MaterialPageRoute<void>(
-                                              builder: (_) =>
-                                                  WebEditAppointmentPage(
-                                                appointment: appt,
-                                                clientName: name,
-                                              ),
-                                            ),
-                                          );
-                                        },
-                                ),
-                              ]),
+          return CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(32, 32, 32, 40),
+                sliver: SliverList(
+                  delegate: SliverChildListDelegate([
+                    _PageHeading(
+                      clientName: name,
+                      editing: _editing,
+                      saving: _saving,
+                      onEdit: () => _beginEdit(client),
+                      onCancel: _cancelEdit,
+                      onSave: () => _save(client),
+                      onNewAppt: () {
+                        Navigator.of(context).push(
+                          MaterialPageRoute<void>(
+                            builder: (_) => WebNewAppointmentPage(
+                              clientId: client.id,
+                              breadcrumb: 'Clients / New appointment',
                             ),
                           ),
-                        ],
-                          );
-                    },
-                  );
-                },
-              );
-            },
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 26),
+                    _OverviewCard(
+                      client: client,
+                      editing: _editing,
+                      draft: _draft,
+                      showRequired: _showRequired,
+                      onPhone: client.phone != null && client.phone!.isNotEmpty
+                          ? () => _onPhoneTap(client.phone!)
+                          : null,
+                      onEmail: client.email != null && client.email!.isNotEmpty
+                          ? () => _launchExternal(
+                                Uri(scheme: 'mailto', path: client.email!),
+                              )
+                          : null,
+                    ),
+                    const SizedBox(height: 26),
+                    _VisitWorkspace(
+                      key: ValueKey(widget.clientId),
+                      client: client,
+                      clientName: name,
+                      editing: _editing,
+                      saving: _saving,
+                      draft: _draft,
+                      onEdit: () => _beginEdit(client),
+                      onSave: () => _save(client),
+                    ),
+                  ]),
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -410,8 +328,6 @@ class _PageHeading extends StatelessWidget {
 class _OverviewCard extends StatelessWidget {
   const _OverviewCard({
     required this.client,
-    required this.pinned,
-    required this.next,
     required this.editing,
     required this.draft,
     required this.showRequired,
@@ -420,8 +336,6 @@ class _OverviewCard extends StatelessWidget {
   });
 
   final Client client;
-  final bool pinned;
-  final Appointment? next;
   final bool editing;
   final _ClientDraft draft;
   final bool showRequired;
@@ -482,10 +396,7 @@ class _OverviewCard extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
-                          if (pinned) ...[
-                            const SizedBox(width: 10),
-                            Icon(Icons.push_pin, size: 15, color: c.purple700),
-                          ],
+                          _PinMark(client: client),
                         ],
                       ),
                       const SizedBox(height: 7),
@@ -523,136 +434,154 @@ class _OverviewCard extends StatelessWidget {
                   ),
           ),
           const SizedBox(width: 20),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'NEXT APPOINTMENT',
-                style: TextStyle(
-                  fontSize: 10,
-                  height: 1.5,
-                  color: c.inkMuted,
-                ),
-              ),
-              const SizedBox(height: 5),
-              Text(
-                next == null
-                    ? 'None scheduled'
-                    : '${formatNoteDate(next!.startsAt)} · ${formatApptTime(next!.startsAt)}',
-                style: TextStyle(
-                  fontSize: 14,
-                  height: 1.5,
-                  fontWeight: FontWeight.w500,
-                  color: c.ink,
-                ),
-              ),
-              if (next != null) ...[
-                const SizedBox(height: 5),
-                _StatusPill(label: appointmentStatusLabel(next!.status)),
-              ],
-            ],
-          ),
+          _NextAppointmentLine(clientId: client.id),
         ],
       ),
     );
   }
 }
 
-class _WorkspaceRow extends StatelessWidget {
-  const _WorkspaceRow({
+/// History + visit detail. Those two children are one widget instance for the
+/// life of this State, so a client edit or a visit tap does not rebuild them.
+class _VisitWorkspace extends StatefulWidget {
+  const _VisitWorkspace({
+    super.key,
     required this.client,
+    required this.clientName,
     required this.editing,
     required this.saving,
     required this.draft,
-    required this.appts,
-    required this.notes,
-    required this.tab,
-    required this.selectedApptId,
-    required this.selectedAppt,
-    required this.selectedNote,
-    required this.name,
-    required this.onTab,
-    required this.onSelectAppt,
-    required this.onMute,
-    required this.muteStream,
     required this.onEdit,
     required this.onSave,
-    required this.onCreateSoap,
-    required this.onEditAppt,
   });
 
   final Client client;
+  final String clientName;
   final bool editing;
   final bool saving;
   final _ClientDraft draft;
-  final List<Appointment> appts;
-  final List<Note> notes;
-  final _HistoryTab tab;
-  final int? selectedApptId;
-  final Appointment? selectedAppt;
-  final Note? selectedNote;
-  final String name;
-  final ValueChanged<_HistoryTab> onTab;
-  final ValueChanged<int> onSelectAppt;
-  final ValueChanged<bool> onMute;
-  final Stream<bool> muteStream;
   final VoidCallback onEdit;
   final VoidCallback onSave;
-  final VoidCallback? onCreateSoap;
-  final VoidCallback? onEditAppt;
+
+  @override
+  State<_VisitWorkspace> createState() => _VisitWorkspaceState();
+}
+
+class _VisitWorkspaceState extends State<_VisitWorkspace> {
+  final _selectedId = ValueNotifier<int?>(null);
+  final _appts = ValueNotifier<List<Appointment>>(const []);
+  final _notes = ValueNotifier<List<Note>>(const []);
+  final _name = ValueNotifier<String>('');
+  late final Widget _history;
+  late final Widget _detail;
+  StreamSubscription<List<Appointment>>? _apptSub;
+  StreamSubscription<List<Note>>? _noteSub;
+  int? _boundClientId;
+
+  @override
+  void initState() {
+    super.initState();
+    _name.value = widget.clientName;
+    _history = _HistoryPane(
+      appts: _appts,
+      notes: _notes,
+      selectedId: _selectedId,
+    );
+    _detail = _VisitPane(
+      clientId: widget.client.id,
+      clientName: _name,
+      appts: _appts,
+      notes: _notes,
+      selectedId: _selectedId,
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_VisitWorkspace oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientName != widget.clientName &&
+        _name.value != widget.clientName) {
+      // Notifier during build marks the visit pane dirty mid-frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _name.value != widget.clientName) {
+          _name.value = widget.clientName;
+        }
+      });
+    }
+    if (oldWidget.client.id != widget.client.id) _bind();
+  }
+
+  void _bind() {
+    if (_apptSub != null && _boundClientId == widget.client.id) return;
+    _boundClientId = widget.client.id;
+    _apptSub?.cancel();
+    _noteSub?.cancel();
+    final db = AppDatabaseProvider.of(context);
+    _apptSub = db.watchAppointmentsForClient(widget.client.id).listen((rows) {
+      if (!mounted) return;
+      if (!listEquals(_appts.value, rows)) _appts.value = rows;
+      final id = _selectedId.value;
+      final keep = id != null && rows.any((a) => a.id == id);
+      if (keep) return;
+      final next = rows.isEmpty ? null : rows.first.id;
+      if (_selectedId.value != next) _selectedId.value = next;
+    });
+    _noteSub = db.watchNotesForClient(widget.client.id).listen((rows) {
+      if (!mounted) return;
+      if (!listEquals(_notes.value, rows)) _notes.value = rows;
+    });
+  }
+
+  @override
+  void dispose() {
+    _apptSub?.cancel();
+    _noteSub?.cancel();
+    _selectedId.dispose();
+    _appts.dispose();
+    _notes.dispose();
+    _name.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final details = _DetailsColumn(
+      client: widget.client,
+      editing: widget.editing,
+      saving: widget.saving,
+      draft: widget.draft,
+      onEdit: widget.onEdit,
+      onSave: widget.onSave,
+    );
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 900;
-        final details = _DetailsColumn(
-          client: client,
-          editing: editing,
-          saving: saving,
-          draft: draft,
-          muteStream: muteStream,
-          onMute: onMute,
-          onEdit: onEdit,
-          onSave: onSave,
-        );
-        final history = _HistoryColumn(
-          tab: tab,
-          appts: appts,
-          notes: notes,
-          selectedApptId: selectedApptId,
-          onTab: onTab,
-          onSelectAppt: onSelectAppt,
-        );
-        final detail = _VisitDetailPanel(
-          name: name,
-          appointment: selectedAppt,
-          note: selectedNote,
-          onCreateSoap: onCreateSoap,
-          onEditAppt: onEditAppt,
-        );
-
         if (!wide) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               details,
               const SizedBox(height: 24),
-              history,
+              _history,
               const SizedBox(height: 24),
-              detail,
+              _detail,
             ],
           );
         }
-
         return Row(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             SizedBox(width: 276, child: details),
             const SizedBox(width: 24),
-            SizedBox(width: 340, child: history),
+            SizedBox(width: 340, child: _history),
             const SizedBox(width: 24),
-            Expanded(child: detail),
+            Expanded(child: _detail),
           ],
         );
       },
@@ -666,8 +595,6 @@ class _DetailsColumn extends StatelessWidget {
     required this.editing,
     required this.saving,
     required this.draft,
-    required this.muteStream,
-    required this.onMute,
     required this.onEdit,
     required this.onSave,
   });
@@ -676,8 +603,6 @@ class _DetailsColumn extends StatelessWidget {
   final bool editing;
   final bool saving;
   final _ClientDraft draft;
-  final Stream<bool> muteStream;
-  final ValueChanged<bool> onMute;
   final VoidCallback onEdit;
   final VoidCallback onSave;
 
@@ -885,46 +810,7 @@ class _DetailsColumn extends StatelessWidget {
               const SizedBox(height: 18),
               Divider(height: 1, color: c.border),
               const SizedBox(height: 18),
-              StreamBuilder<bool>(
-                stream: muteStream,
-                builder: (context, snap) {
-                  final muted = snap.data ?? false;
-                  return Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              'Mute recalls',
-                              style: TextStyle(
-                                fontSize: 13,
-                                height: 1.5,
-                                fontWeight: FontWeight.w500,
-                                color: c.ink,
-                              ),
-                            ),
-                          ),
-                          Switch.adaptive(
-                            value: muted,
-                            onChanged: onMute,
-                          ),
-                        ],
-                      ),
-                      Text(
-                        muted
-                            ? 'Hidden from Due and Notifications'
-                            : 'Show in Due when inactive',
-                        style: TextStyle(
-                          fontSize: 11,
-                          height: 1.5,
-                          color: c.inkMuted,
-                        ),
-                      ),
-                    ],
-                  );
-                },
-              ),
+              _RecallMuteSwitch(clientId: client.id),
             ],
           ),
         ),
@@ -933,29 +819,28 @@ class _DetailsColumn extends StatelessWidget {
   }
 }
 
-class _HistoryColumn extends StatelessWidget {
-  const _HistoryColumn({
-    required this.tab,
+class _HistoryPane extends StatefulWidget {
+  const _HistoryPane({
     required this.appts,
     required this.notes,
-    required this.selectedApptId,
-    required this.onTab,
-    required this.onSelectAppt,
+    required this.selectedId,
   });
 
-  final _HistoryTab tab;
-  final List<Appointment> appts;
-  final List<Note> notes;
-  final int? selectedApptId;
-  final ValueChanged<_HistoryTab> onTab;
-  final ValueChanged<int> onSelectAppt;
+  final ValueListenable<List<Appointment>> appts;
+  final ValueListenable<List<Note>> notes;
+  final ValueListenable<int?> selectedId;
+
+  @override
+  State<_HistoryPane> createState() => _HistoryPaneState();
+}
+
+class _HistoryPaneState extends State<_HistoryPane> {
+  _HistoryTab _tab = _HistoryTab.appointments;
 
   @override
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
-    final showAppts = tab == _HistoryTab.appointments;
-    final showNotes = tab == _HistoryTab.notes;
-
+    final showAppts = _tab == _HistoryTab.appointments;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -968,80 +853,246 @@ class _HistoryColumn extends StatelessWidget {
               Flexible(
                 child: _HistTab(
                   label: 'Appointments',
-                  selected: tab == _HistoryTab.appointments,
-                  onTap: () => onTab(_HistoryTab.appointments),
+                  selected: showAppts,
+                  onTap: () => _selectTab(_HistoryTab.appointments),
                 ),
               ),
               const SizedBox(width: 12),
               Flexible(
                 child: _HistTab(
                   label: 'Notes',
-                  selected: tab == _HistoryTab.notes,
-                  onTap: () => onTab(_HistoryTab.notes),
+                  selected: !showAppts,
+                  onTap: () => _selectTab(_HistoryTab.notes),
                 ),
               ),
             ],
           ),
         ),
         const SizedBox(height: 18),
-        if (showAppts) ...[
+        if (showAppts)
+          _ApptHistoryList(appts: widget.appts, selectedId: widget.selectedId)
+        else
+          _NoteHistoryList(notes: widget.notes),
+      ],
+    );
+  }
+
+  void _selectTab(_HistoryTab tab) {
+    if (_tab == tab) return;
+    setState(() => _tab = tab);
+  }
+}
+
+class _ApptHistoryList extends StatefulWidget {
+  const _ApptHistoryList({required this.appts, required this.selectedId});
+
+  final ValueListenable<List<Appointment>> appts;
+  final ValueListenable<int?> selectedId;
+
+  @override
+  State<_ApptHistoryList> createState() => _ApptHistoryListState();
+}
+
+class _ApptHistoryListState extends State<_ApptHistoryList> {
+  late List<Appointment> _rows;
+  var _meta = <String, ({String name, int minutes})>{};
+  AppDatabase? _db;
+  final _settingSubs = <StreamSubscription<String?>>[];
+  String _settingSig = '';
+  Timer? _metaTimer;
+  int _metaGen = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _rows = widget.appts.value;
+    widget.appts.addListener(_onRows);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _db = AppDatabaseProvider.of(context);
+    _bindSettings();
+    _scheduleMeta();
+  }
+
+  @override
+  void dispose() {
+    widget.appts.removeListener(_onRows);
+    _metaTimer?.cancel();
+    for (final sub in _settingSubs) {
+      sub.cancel();
+    }
+    super.dispose();
+  }
+
+  void _onRows() {
+    final rows = widget.appts.value;
+    if (listEquals(_rows, rows)) return;
+    setState(() => _rows = rows);
+    _bindSettings();
+    _scheduleMeta();
+  }
+
+  /// One narrow watch per name/duration key, shared by every visit card.
+  void _bindSettings() {
+    final db = _db;
+    if (db == null) return;
+    final keys = <String>{
+      AppDatabase.syncBoundUidKey,
+      AppDatabase.practitionerNameKey,
+      AppDatabase.defaultAppointmentMinutesKey,
+    };
+    for (final row in _rows) {
+      final uid = row.practitionerUid.trim();
+      if (uid.isEmpty) continue;
+      keys.add(AppDatabase.practitionerNameKeyFor(uid));
+      keys.add(AppDatabase.defaultAppointmentMinutesKeyFor(uid));
+    }
+    final sig = (keys.toList()..sort()).join('\n');
+    if (sig == _settingSig && _settingSubs.isNotEmpty) return;
+    _settingSig = sig;
+    for (final sub in _settingSubs) {
+      sub.cancel();
+    }
+    _settingSubs
+      ..clear()
+      ..addAll([
+        for (final key in keys)
+          db.watchSetting(key).listen((_) => _scheduleMeta()),
+      ]);
+  }
+
+  void _scheduleMeta() {
+    _metaTimer?.cancel();
+    final gen = ++_metaGen;
+    _metaTimer = Timer(Duration.zero, () => _reloadMeta(gen));
+  }
+
+  Future<void> _reloadMeta(int gen) async {
+    final db = _db;
+    if (db == null || !mounted || gen != _metaGen) return;
+    final uids = <String>{for (final row in _rows) row.practitionerUid.trim()};
+    final next = <String, ({String name, int minutes})>{};
+    for (final uid in uids) {
+      final lookup = uid.isEmpty ? null : uid;
+      final name = await db.getPractitionerName(uid: lookup) ?? '';
+      final minutes = await db.getDefaultAppointmentMinutes(uid: lookup);
+      next[uid] = (name: name, minutes: minutes);
+    }
+    if (!mounted || gen != _metaGen || mapEquals(_meta, next)) return;
+    setState(() => _meta = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'APPOINTMENT HISTORY',
+          style: TextStyle(fontSize: 11, height: 1.5, color: c.inkMuted),
+        ),
+        const SizedBox(height: 12),
+        if (_rows.isEmpty)
           Text(
-            'APPOINTMENT HISTORY',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.5,
-              color: c.inkMuted,
+            'No appointments yet for this client.',
+            style: TextStyle(fontSize: 12, color: c.inkMuted),
+          )
+        else
+          for (final appt in _rows) ...[
+            _HistoryCard(
+              key: ValueKey(appt.id),
+              appointment: appt,
+              selectedId: widget.selectedId,
+              meta: _meta[appt.practitionerUid.trim()],
+              onTap: () => widget.selectedId.value = appt.id,
             ),
-          ),
-          const SizedBox(height: 12),
-          if (appts.isEmpty)
-            Text(
-              'No appointments yet for this client.',
-              style: TextStyle(fontSize: 12, color: c.inkMuted),
-            )
-          else
-            for (final appt in appts) ...[
-              _HistoryCard(
-                appointment: appt,
-                selected: appt.id == selectedApptId,
-                onTap: () => onSelectAppt(appt.id),
+            const SizedBox(height: 12),
+          ],
+        Text(
+          'Appointment status is shown as recorded. No completed treatment is implied.',
+          style: TextStyle(fontSize: 11, height: 1.5, color: c.inkMuted),
+        ),
+      ],
+    );
+  }
+}
+
+class _NoteHistoryList extends StatefulWidget {
+  const _NoteHistoryList({required this.notes});
+
+  final ValueListenable<List<Note>> notes;
+
+  @override
+  State<_NoteHistoryList> createState() => _NoteHistoryListState();
+}
+
+class _NoteHistoryListState extends State<_NoteHistoryList> {
+  late List<Note> _notes;
+  late List<String> _previews;
+
+  @override
+  void initState() {
+    super.initState();
+    _apply(widget.notes.value);
+    widget.notes.addListener(_onNotes);
+  }
+
+  @override
+  void dispose() {
+    widget.notes.removeListener(_onNotes);
+    super.dispose();
+  }
+
+  void _onNotes() {
+    final notes = widget.notes.value;
+    if (listEquals(_notes, notes)) return;
+    setState(() => _apply(notes));
+  }
+
+  void _apply(List<Note> notes) {
+    _notes = notes;
+    _previews = [
+      for (final note in notes)
+        soapNotePreviewBody(
+          subjective: note.subjective,
+          objective: note.objective,
+          assessment: note.assessment,
+          plan: note.plan,
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          'SOAP NOTES',
+          style: TextStyle(fontSize: 11, height: 1.5, color: c.inkMuted),
+        ),
+        const SizedBox(height: 12),
+        if (_notes.isEmpty)
+          Text(
+            'No SOAP notes yet.',
+            style: TextStyle(fontSize: 12, color: c.inkMuted),
+          )
+        else
+          for (var i = 0; i < _notes.length; i++)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: _NoteHistoryCard(
+                key: ValueKey(_notes[i].id),
+                note: _notes[i],
+                preview: _previews[i],
+                onTap: () => openExistingNote(context, _notes[i].id),
               ),
-              const SizedBox(height: 12),
-            ],
-          Text(
-            'Appointment status is shown as recorded. No completed treatment is implied.',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.5,
-              color: c.inkMuted,
             ),
-          ),
-        ],
-        if (showNotes) ...[
-          Text(
-            'SOAP NOTES',
-            style: TextStyle(
-              fontSize: 11,
-              height: 1.5,
-              color: c.inkMuted,
-            ),
-          ),
-          const SizedBox(height: 12),
-          if (notes.isEmpty)
-            Text(
-              'No SOAP notes yet.',
-              style: TextStyle(fontSize: 12, color: c.inkMuted),
-            )
-          else
-            for (final note in notes)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: _NoteHistoryCard(
-                  note: note,
-                  onTap: () => openExistingNote(context, note.id),
-                ),
-              ),
-        ],
       ],
     );
   }
@@ -1091,27 +1142,68 @@ class _HistTab extends StatelessWidget {
   }
 }
 
-class _HistoryCard extends StatelessWidget {
+class _HistoryCard extends StatefulWidget {
   const _HistoryCard({
+    super.key,
     required this.appointment,
-    required this.selected,
+    required this.selectedId,
+    required this.meta,
     required this.onTap,
   });
 
   final Appointment appointment;
-  final bool selected;
+  final ValueListenable<int?> selectedId;
+  final ({String name, int minutes})? meta;
   final VoidCallback onTap;
+
+  @override
+  State<_HistoryCard> createState() => _HistoryCardState();
+}
+
+class _HistoryCardState extends State<_HistoryCard> {
+  late bool _selected;
+
+  @override
+  void initState() {
+    super.initState();
+    _selected = _isSelected;
+    widget.selectedId.addListener(_onSelected);
+  }
+
+  @override
+  void didUpdateWidget(_HistoryCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedId != widget.selectedId) {
+      oldWidget.selectedId.removeListener(_onSelected);
+      widget.selectedId.addListener(_onSelected);
+    }
+    final next = _isSelected;
+    if (next != _selected) _selected = next;
+  }
+
+  @override
+  void dispose() {
+    widget.selectedId.removeListener(_onSelected);
+    super.dispose();
+  }
+
+  bool get _isSelected => widget.selectedId.value == widget.appointment.id;
+
+  void _onSelected() {
+    final next = _isSelected;
+    if (next == _selected) return;
+    setState(() => _selected = next);
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
-    final db = AppDatabaseProvider.of(context);
-    final uid = appointment.practitionerUid.trim();
+    final meta = widget.meta;
     return Material(
-      color: selected ? c.pink50 : c.surface,
+      color: _selected ? c.pink50 : c.surface,
       borderRadius: BorderRadius.circular(PelviRadius.md),
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
         borderRadius: BorderRadius.circular(PelviRadius.md),
         child: Container(
           width: double.infinity,
@@ -1119,7 +1211,7 @@ class _HistoryCard extends StatelessWidget {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PelviRadius.md),
             border: Border.all(
-              color: selected ? c.pink700 : c.border,
+              color: _selected ? c.pink700 : c.border,
             ),
           ),
           child: Column(
@@ -1129,7 +1221,7 @@ class _HistoryCard extends StatelessWidget {
                 children: [
                   Expanded(
                     child: Text(
-                      formatNoteDate(appointment.startsAt),
+                      formatNoteDate(widget.appointment.startsAt),
                       style: TextStyle(
                         fontSize: 14,
                         height: 1.5,
@@ -1142,40 +1234,26 @@ class _HistoryCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 14),
-              StreamBuilder<String?>(
-                stream: db.watchPractitionerName(
-                  uid: uid.isEmpty ? null : uid,
+              Text(
+                formatApptHistoryMeta(
+                  startsAt: widget.appointment.startsAt,
+                  endsAt: widget.appointment.endsAt,
+                  defaultMinutes: meta?.minutes ?? 60,
+                  practitionerName: meta?.name ?? '',
                 ),
-                builder: (context, nameSnap) {
-                  return StreamBuilder<int>(
-                    stream: db.watchDefaultAppointmentMinutes(
-                      uid: uid.isEmpty ? null : uid,
-                    ),
-                    builder: (context, minsSnap) {
-                      return Text(
-                        formatApptHistoryMeta(
-                          startsAt: appointment.startsAt,
-                          endsAt: appointment.endsAt,
-                          defaultMinutes: minsSnap.data ?? 60,
-                          practitionerName: nameSnap.data ?? '',
-                        ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.5,
-                          color: c.inkMuted,
-                        ),
-                      );
-                    },
-                  );
-                },
+                style: TextStyle(
+                  fontSize: 12,
+                  height: 1.5,
+                  color: c.inkMuted,
+                ),
               ),
               const SizedBox(height: 14),
               Row(
                 children: [
                   _StatusPill(
-                    label: appointmentStatusLabel(appointment.status),
+                    label: appointmentStatusLabel(widget.appointment.status),
                   ),
-                  if (selected) ...[
+                  if (_selected) ...[
                     const SizedBox(width: 10),
                     Text(
                       'Selected',
@@ -1197,20 +1275,20 @@ class _HistoryCard extends StatelessWidget {
 }
 
 class _NoteHistoryCard extends StatelessWidget {
-  const _NoteHistoryCard({required this.note, required this.onTap});
+  const _NoteHistoryCard({
+    super.key,
+    required this.note,
+    required this.preview,
+    required this.onTap,
+  });
 
   final Note note;
+  final String preview;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
-    final preview = soapNotePreviewBody(
-      subjective: note.subjective,
-      objective: note.objective,
-      assessment: note.assessment,
-      plan: note.plan,
-    );
     return Material(
       color: c.surface,
       borderRadius: BorderRadius.circular(PelviRadius.md),
@@ -1322,6 +1400,100 @@ class _CopySoapButtonState extends State<_CopySoapButton> {
           fontWeight: FontWeight.w600,
         ),
       ),
+    );
+  }
+}
+
+class _VisitPane extends StatefulWidget {
+  const _VisitPane({
+    required this.clientId,
+    required this.clientName,
+    required this.appts,
+    required this.notes,
+    required this.selectedId,
+  });
+
+  final int clientId;
+  final ValueListenable<String> clientName;
+  final ValueListenable<List<Appointment>> appts;
+  final ValueListenable<List<Note>> notes;
+  final ValueListenable<int?> selectedId;
+
+  @override
+  State<_VisitPane> createState() => _VisitPaneState();
+}
+
+class _VisitPaneState extends State<_VisitPane> {
+  @override
+  void initState() {
+    super.initState();
+    widget.clientName.addListener(_onData);
+    widget.appts.addListener(_onData);
+    widget.notes.addListener(_onData);
+    widget.selectedId.addListener(_onData);
+  }
+
+  @override
+  void dispose() {
+    widget.clientName.removeListener(_onData);
+    widget.appts.removeListener(_onData);
+    widget.notes.removeListener(_onData);
+    widget.selectedId.removeListener(_onData);
+    super.dispose();
+  }
+
+  void _onData() {
+    if (mounted) setState(() {});
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final id = widget.selectedId.value;
+    Appointment? appointment;
+    if (id != null) {
+      for (final a in widget.appts.value) {
+        if (a.id == id) {
+          appointment = a;
+          break;
+        }
+      }
+    }
+    Note? note;
+    final selected = appointment;
+    if (selected != null) {
+      for (final n in widget.notes.value) {
+        if (n.appointmentId == selected.id) {
+          note = n;
+          break;
+        }
+      }
+    }
+    final name = widget.clientName.value;
+    VoidCallback? onCreateSoap;
+    VoidCallback? onEditAppt;
+    if (selected != null) {
+      final appt = selected;
+      onCreateSoap = () => openNoteForAppointment(
+            context,
+            appointmentId: appt.id,
+            clientId: widget.clientId,
+            noteDate: appt.startsAt,
+          );
+      onEditAppt = () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WebEditAppointmentPage(
+                appointment: appt,
+                clientName: name,
+              ),
+            ),
+          );
+    }
+    return _VisitDetailPanel(
+      name: name,
+      appointment: selected,
+      note: note,
+      onCreateSoap: onCreateSoap,
+      onEditAppt: onEditAppt,
     );
   }
 }
@@ -1802,6 +1974,246 @@ class _Panel extends StatelessWidget {
         border: Border.all(color: c.border),
       ),
       child: child,
+    );
+  }
+}
+
+bool _clientIsPinned(Client client, String? raw) {
+  final remote = client.remoteId.trim();
+  for (final token in AppDatabase.parsePinnedTokens(raw)) {
+    if (int.tryParse(token) == client.id) return true;
+    if (remote.isNotEmpty && token == remote) return true;
+  }
+  return false;
+}
+
+Appointment? _upcomingAppointment(List<Appointment> appts) {
+  final now = DateTime.now();
+  Appointment? best;
+  for (final a in appts) {
+    if (a.status == AppointmentStatus.cancelled) continue;
+    if (a.startsAt.isBefore(now)) continue;
+    if (best == null || a.startsAt.isBefore(best.startsAt)) best = a;
+  }
+  return best;
+}
+
+/// Pin icon. Watches the pin setting row, not every client.
+class _PinMark extends StatefulWidget {
+  const _PinMark({required this.client});
+
+  final Client client;
+
+  @override
+  State<_PinMark> createState() => _PinMarkState();
+}
+
+class _PinMarkState extends State<_PinMark> {
+  StreamSubscription<String?>? _sub;
+  String? _raw;
+  bool _pinned = false;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _sub ??= AppDatabaseProvider.of(context)
+        .watchSetting(AppDatabase.pinnedClientIdsKey)
+        .listen((raw) {
+      _raw = raw;
+      _apply();
+    });
+  }
+
+  @override
+  void didUpdateWidget(_PinMark oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.client.id != widget.client.id ||
+        oldWidget.client.remoteId != widget.client.remoteId) {
+      _apply();
+    }
+  }
+
+  void _apply() {
+    final next = _clientIsPinned(widget.client, _raw);
+    if (!mounted || next == _pinned) return;
+    setState(() => _pinned = next);
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_pinned) return const SizedBox.shrink();
+    final c = PelviColors.of(context);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        const SizedBox(width: 10),
+        Icon(Icons.push_pin, size: 15, color: c.purple700),
+      ],
+    );
+  }
+}
+
+/// Next-appointment text. Its appointment watch does not rebuild the profile.
+class _NextAppointmentLine extends StatefulWidget {
+  const _NextAppointmentLine({required this.clientId});
+
+  final int clientId;
+
+  @override
+  State<_NextAppointmentLine> createState() => _NextAppointmentLineState();
+}
+
+class _NextAppointmentLineState extends State<_NextAppointmentLine> {
+  StreamSubscription<List<Appointment>>? _sub;
+  List<Appointment> _rows = const [];
+  int? _boundId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_NextAppointmentLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientId != widget.clientId) _bind();
+  }
+
+  void _bind() {
+    if (_sub != null && _boundId == widget.clientId) return;
+    _boundId = widget.clientId;
+    _sub?.cancel();
+    _rows = const [];
+    _sub = AppDatabaseProvider.of(context)
+        .watchAppointmentsForClient(widget.clientId)
+        .listen((rows) {
+      if (!mounted || listEquals(_rows, rows)) return;
+      setState(() => _rows = rows);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    final next = _upcomingAppointment(_rows);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'NEXT APPOINTMENT',
+          style: TextStyle(fontSize: 10, height: 1.5, color: c.inkMuted),
+        ),
+        const SizedBox(height: 5),
+        Text(
+          next == null
+              ? 'None scheduled'
+              : '${formatNoteDate(next.startsAt)} · ${formatApptTime(next.startsAt)}',
+          style: TextStyle(
+            fontSize: 14,
+            height: 1.5,
+            fontWeight: FontWeight.w500,
+            color: c.ink,
+          ),
+        ),
+        if (next != null) ...[
+          const SizedBox(height: 5),
+          _StatusPill(label: appointmentStatusLabel(next.status)),
+        ],
+      ],
+    );
+  }
+}
+
+class _RecallMuteSwitch extends StatefulWidget {
+  const _RecallMuteSwitch({required this.clientId});
+
+  final int clientId;
+
+  @override
+  State<_RecallMuteSwitch> createState() => _RecallMuteSwitchState();
+}
+
+class _RecallMuteSwitchState extends State<_RecallMuteSwitch> {
+  StreamSubscription<bool>? _sub;
+  bool _muted = false;
+  int? _boundId;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bind();
+  }
+
+  @override
+  void didUpdateWidget(_RecallMuteSwitch oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clientId != widget.clientId) _bind();
+  }
+
+  void _bind() {
+    if (_sub != null && _boundId == widget.clientId) return;
+    _boundId = widget.clientId;
+    _sub?.cancel();
+    _sub = AppDatabaseProvider.of(context)
+        .watchRecallMuted(widget.clientId)
+        .listen((muted) {
+      if (!mounted || muted == _muted) return;
+      setState(() => _muted = muted);
+    });
+  }
+
+  @override
+  void dispose() {
+    _sub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                'Mute recalls',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  fontWeight: FontWeight.w500,
+                  color: c.ink,
+                ),
+              ),
+            ),
+            Switch.adaptive(
+              value: _muted,
+              onChanged: (v) => AppDatabaseProvider.of(context)
+                  .setRecallMuted(widget.clientId, v),
+            ),
+          ],
+        ),
+        Text(
+          _muted
+              ? 'Hidden from Due and Notifications'
+              : 'Show in Due when inactive',
+          style: TextStyle(fontSize: 11, height: 1.5, color: c.inkMuted),
+        ),
+      ],
     );
   }
 }
