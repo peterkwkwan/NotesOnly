@@ -126,6 +126,15 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   final GlobalKey _scheduleGridKey = GlobalKey();
   List<DateTime> _gridDays = const [];
   double _gridColW = 0;
+  // Held so StreamBuilder does not resubscribe (and rebuild the grid) on setState.
+  AppDatabase? _streamDb;
+  late Stream<String?> _nameStream;
+  late Stream<int> _minsStream;
+  late Stream<(String, String)> _hoursStream;
+  late Stream<String> _tzStream;
+  DateTime? _apptStart;
+  DateTime? _apptEnd;
+  Stream<List<({Appointment appointment, Client client})>>? _apptStream;
 
   @override
   void initState() {
@@ -173,9 +182,35 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final db = AppDatabaseProvider.of(context);
+    if (!identical(_streamDb, db)) {
+      _streamDb = db;
+      _nameStream = db.watchPractitionerName();
+      _minsStream = db.watchDefaultAppointmentMinutes();
+      _hoursStream = db.watchClinicHours();
+      _tzStream = db.watchTimezone();
+      _apptStart = null;
+      _apptEnd = null;
+      _apptStream = null;
+    }
     if (_rosterStarted) return;
     _rosterStarted = true;
     _loadRoster();
+  }
+
+  Stream<List<({Appointment appointment, Client client})>> _appointments(
+    AppDatabase db,
+  ) {
+    final start = _rangeStart;
+    final end = _rangeEnd;
+    final current = _apptStream;
+    if (current != null && _apptStart == start && _apptEnd == end) {
+      return current;
+    }
+    _apptStart = start;
+    _apptEnd = end;
+    return _apptStream =
+        db.watchAppointmentsWithClientInRange(start, end).distinct();
   }
 
   @override
@@ -822,22 +857,19 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
     return ColoredBox(
       color: c.canvas,
       child: StreamBuilder<String?>(
-        stream: db.watchPractitionerName(),
+        stream: _nameStream,
         builder: (context, nameSnap) {
           return StreamBuilder<int>(
-            stream: db.watchDefaultAppointmentMinutes(),
+            stream: _minsStream,
             builder: (context, minsSnap) {
               return StreamBuilder<(String, String)>(
-                stream: db.watchClinicHours(),
+                stream: _hoursStream,
                 builder: (context, hoursSnap) {
                   return StreamBuilder<String>(
-                    stream: db.watchTimezone(),
+                    stream: _tzStream,
                     builder: (context, tzSnap) {
                       return StreamBuilder(
-                        stream: db.watchAppointmentsWithClientInRange(
-                          _rangeStart,
-                          _rangeEnd,
-                        ),
+                        stream: _appointments(db),
                         builder: (context, apptSnap) {
                           final practitioner =
                               (nameSnap.data ?? '').trim();
@@ -854,6 +886,13 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           final rows = _filteredRows(
                             apptSnap.data ?? const [],
                           );
+                          final draft = _panelOpen && _reassign == null
+                              ? (
+                                  day: _selected,
+                                  starts: _starts,
+                                  durationMins: _durationMins,
+                                )
+                              : null;
 
                           return LayoutBuilder(
                             builder: (context, constraints) {
@@ -928,64 +967,80 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                             CrossAxisAlignment.start,
                                         children: [
                                           Expanded(
-                                            child: _view == _CalView.month
-                                                ? _MonthPanel(
-                                                    month: _anchor,
-                                                    selected: _selected,
-                                                    rows: rows,
-                                                    onSelect: (day) {
-                                                      setState(() {
-                                                        _selected = day;
-                                                        _view = _CalView.day;
-                                                        _anchor =
-                                                            _sundayOf(day);
-                                                      });
-                                                      _openPanel(day: day);
-                                                    },
-                                                  )
-                                                : _WeekSchedule(
-                                                    days: _visibleDays,
-                                                    selected: _selected,
-                                                    rows: rows,
-                                                    startHour: startHour,
-                                                    endHour: endHour,
-                                                    defaultMins: defaultMins,
-                                                    selfUid: _selfUid,
-                                                    rosterUids: _rosterUids,
-                                                    filterUids: _filterUids,
-                                                    nameForUid: _nameForUid,
-                                                    gridKey: _scheduleGridKey,
-                                                    onGridLayout: (days, colW) {
-                                                      _gridDays = days;
-                                                      _gridColW = colW;
-                                                    },
-                                                    draft: _panelOpen &&
-                                                            _reassign == null
-                                                        ? (
-                                                            day: _selected,
-                                                            starts: _starts,
-                                                            durationMins:
-                                                                _durationMins,
-                                                          )
-                                                        : null,
-                                                    onTapAppointment: (row) =>
-                                                        _openReassign(row, defaultMins: defaultMins),
-                                                    onDragEnd: (row, details) =>
-                                                        _onAppointmentDragEnd(
-                                                      db,
-                                                      row,
-                                                      details,
-                                                      defaultMins,
+                                            child: _StableGrid(
+                                              version: (
+                                                _view,
+                                                _anchor,
+                                                _selected,
+                                                startHour,
+                                                endHour,
+                                                defaultMins,
+                                                _selfUid,
+                                                draft,
+                                                _filterUids,
+                                                _rosterUids,
+                                                _memberNames,
+                                                rows,
+                                              ),
+                                              builder: (context) => _view ==
+                                                      _CalView.month
+                                                  ? _MonthPanel(
+                                                      month: _anchor,
+                                                      selected: _selected,
+                                                      rows: rows,
+                                                      onSelect: (day) {
+                                                        setState(() {
+                                                          _selected = day;
+                                                          _view = _CalView.day;
+                                                          _anchor =
+                                                              _sundayOf(day);
+                                                        });
+                                                        _openPanel(day: day);
+                                                      },
+                                                    )
+                                                  : _WeekSchedule(
+                                                      days: _visibleDays,
+                                                      selected: _selected,
+                                                      rows: rows,
+                                                      startHour: startHour,
+                                                      endHour: endHour,
+                                                      defaultMins: defaultMins,
+                                                      selfUid: _selfUid,
+                                                      rosterUids: _rosterUids,
+                                                      filterUids: _filterUids,
+                                                      nameForUid: _nameForUid,
+                                                      gridKey:
+                                                          _scheduleGridKey,
+                                                      onGridLayout:
+                                                          (days, colW) {
+                                                        _gridDays = days;
+                                                        _gridColW = colW;
+                                                      },
+                                                      draft: draft,
+                                                      onTapAppointment: (row) =>
+                                                          _openReassign(
+                                                        row,
+                                                        defaultMins:
+                                                            defaultMins,
+                                                      ),
+                                                      onDragEnd:
+                                                          (row, details) =>
+                                                              _onAppointmentDragEnd(
+                                                        db,
+                                                        row,
+                                                        details,
+                                                        defaultMins,
+                                                      ),
+                                                      onSelectDay: (day) =>
+                                                          setState(() =>
+                                                              _selected = day),
+                                                      onTapSlot: (day, time) =>
+                                                          _openPanel(
+                                                        day: day,
+                                                        starts: time,
+                                                      ),
                                                     ),
-                                                    onSelectDay: (day) =>
-                                                        setState(() =>
-                                                            _selected = day),
-                                                    onTapSlot: (day, time) =>
-                                                        _openPanel(
-                                                      day: day,
-                                                      starts: time,
-                                                    ),
-                                                  ),
+                                            ),
                                           ),
                                           if (_panelOpen) ...[
                                             const SizedBox(width: 20),
@@ -1117,8 +1172,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                           _canReassign,
                                                       saving: _saving,
                                                       onClose: _closePanel,
-                                                      onNotesChanged: () =>
-                                                          setState(() {}),
                                                       onPick: (uid) =>
                                                           setState(() =>
                                                               _reassignUid =
@@ -1764,6 +1817,36 @@ class _PillButton extends StatelessWidget {
   }
 }
 
+/// Panel setState (status, client, saving) must not rebuild the hour grid.
+class _StableGrid extends StatefulWidget {
+  const _StableGrid({required this.version, required this.builder});
+
+  final Object version;
+  final WidgetBuilder builder;
+
+  @override
+  State<_StableGrid> createState() => _StableGridState();
+}
+
+class _StableGridState extends State<_StableGrid> {
+  Object? _version;
+  PelviPalette? _colors;
+  Widget? _child;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = PelviColors.of(context);
+    if (_child == null ||
+        widget.version != _version ||
+        !identical(colors, _colors)) {
+      _version = widget.version;
+      _colors = colors;
+      _child = widget.builder(context);
+    }
+    return _child!;
+  }
+}
+
 class _WeekSchedule extends StatefulWidget {
   const _WeekSchedule({
     required this.days,
@@ -1937,6 +2020,7 @@ class _WeekSchedule extends StatefulWidget {
 
     // Draggable wins the arena over onTap; same-slot drop opens the panel.
     return Positioned(
+      key: ValueKey(row.appointment.id),
       left: gutter + dayIndex * colW + 4 + lane * slotW,
       top: top,
       width: width,
@@ -2001,6 +2085,7 @@ class _WeekSchedule extends StatefulWidget {
     final width = slotW - (lanes > 1 ? 2 : 0);
     // shortcut: solid border stands in for Figma dashed slot, upgrade if design QA cares
     return Positioned(
+      key: const ValueKey<String>('draft'),
       left: gutter + dayIndex * colW + 4 + lane * slotW,
       top: top,
       width: width,
@@ -2045,6 +2130,58 @@ class _WeekSchedule extends StatefulWidget {
 
 class _WeekScheduleState extends State<_WeekSchedule> {
   late final ScrollController _timeScroll;
+  List<Widget>? _hourLines;
+  int? _hourLinesKey;
+
+  // Same instances while clinic hours and palette are unchanged.
+  List<Widget> _cachedHourLines({
+    required PelviPalette c,
+    required int clinicStart,
+    required int clinicEnd,
+    required int hours,
+  }) {
+    final key = Object.hash(clinicStart, clinicEnd, hours, identityHashCode(c));
+    final cached = _hourLines;
+    if (cached != null && _hourLinesKey == key) return cached;
+    _hourLinesKey = key;
+    final lines = <Widget>[
+      Positioned(
+        left: _WeekSchedule._gutter,
+        right: 0,
+        top: 0,
+        height: clinicStart * _WeekSchedule._hourH,
+        child: ColoredBox(color: c.surfaceMuted.withValues(alpha: 0.55)),
+      ),
+      Positioned(
+        left: _WeekSchedule._gutter,
+        right: 0,
+        top: clinicEnd * _WeekSchedule._hourH,
+        bottom: 0,
+        child: ColoredBox(color: c.surfaceMuted.withValues(alpha: 0.55)),
+      ),
+      for (var i = 0; i <= hours * 2; i++)
+        Positioned(
+          left: _WeekSchedule._gutter,
+          right: 0,
+          top: i * (_WeekSchedule._hourH / 2),
+          child: Container(
+            height: 1,
+            color: i.isEven ? c.border : c.surfaceMuted,
+          ),
+        ),
+      for (var h = 0; h <= hours; h++)
+        Positioned(
+          left: 8,
+          top: h * _WeekSchedule._hourH + 4,
+          child: Text(
+            '${_WeekSchedule._dayStart + h}:00',
+            style: TextStyle(fontSize: 10, color: c.inkMuted),
+          ),
+        ),
+    ];
+    _hourLines = lines;
+    return lines;
+  }
 
   @override
   void initState() {
@@ -2195,47 +2332,12 @@ class _WeekScheduleState extends State<_WeekSchedule> {
                     return Stack(
                       key: widget.gridKey,
                       children: [
-                        // Clinic-hours band stays emphasized; off-hours stay reachable.
-                        Positioned(
-                          left: _WeekSchedule._gutter,
-                          right: 0,
-                          top: 0,
-                          height: clinicStart * _WeekSchedule._hourH,
-                          child: ColoredBox(
-                            color: c.surfaceMuted.withValues(alpha: 0.55),
-                          ),
+                        ..._cachedHourLines(
+                          c: c,
+                          clinicStart: clinicStart,
+                          clinicEnd: clinicEnd,
+                          hours: hours,
                         ),
-                        Positioned(
-                          left: _WeekSchedule._gutter,
-                          right: 0,
-                          top: clinicEnd * _WeekSchedule._hourH,
-                          bottom: 0,
-                          child: ColoredBox(
-                            color: c.surfaceMuted.withValues(alpha: 0.55),
-                          ),
-                        ),
-                        for (var i = 0; i <= hours * 2; i++)
-                          Positioned(
-                            left: _WeekSchedule._gutter,
-                            right: 0,
-                            top: i * (_WeekSchedule._hourH / 2),
-                            child: Container(
-                              height: 1,
-                              color: i.isEven ? c.border : c.surfaceMuted,
-                            ),
-                          ),
-                        for (var h = 0; h <= hours; h++)
-                          Positioned(
-                            left: 8,
-                            top: h * _WeekSchedule._hourH + 4,
-                            child: Text(
-                              '${_WeekSchedule._dayStart + h}:00',
-                              style: TextStyle(
-                                fontSize: 10,
-                                color: c.inkMuted,
-                              ),
-                            ),
-                          ),
                         for (var i = 0; i < days.length; i++)
                           Positioned(
                             left: _WeekSchedule._gutter + i * colW,
@@ -2904,7 +3006,6 @@ class _ReassignPanel extends StatelessWidget {
     required this.canReassign,
     required this.saving,
     required this.onClose,
-    required this.onNotesChanged,
     required this.onPick,
     required this.onPickDate,
     required this.onPickStarts,
@@ -2932,7 +3033,6 @@ class _ReassignPanel extends StatelessWidget {
   final bool canReassign;
   final bool saving;
   final VoidCallback onClose;
-  final VoidCallback onNotesChanged;
   final ValueChanged<String> onPick;
   final VoidCallback onPickDate;
   final VoidCallback onPickStarts;
@@ -2974,19 +3074,12 @@ class _ReassignPanel extends StatelessWidget {
       appt.endsAt,
       defaultMins,
     );
-    final notesDirty =
-        notesCtrl.text.trim() != (appt.notes ?? '').trim();
     final fieldsDirty = status != appt.status ||
-        notesDirty ||
         !_sameDay(day, appt.startsAt) ||
         starts.hour != appt.startsAt.hour ||
         starts.minute != appt.startsAt.minute ||
         ends.hour != oldEnd.hour ||
         ends.minute != oldEnd.minute;
-    final canSave = canMutate &&
-        !saving &&
-        (fieldsDirty ||
-            (pracChanged && canReassign && selected != null));
 
     return Container(
       padding: const EdgeInsets.all(22),
@@ -3133,7 +3226,6 @@ class _ReassignPanel extends StatelessWidget {
             controller: notesCtrl,
             maxLines: 3,
             enabled: canMutate,
-            onChanged: (_) => onNotesChanged(),
             style: TextStyle(fontSize: 13, color: c.ink),
             decoration: InputDecoration(
               hintText: 'Enter optional booking details…',
@@ -3160,22 +3252,37 @@ class _ReassignPanel extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 16),
-          FilledButton(
-            onPressed: canSave ? onSave : null,
-            style: FilledButton.styleFrom(
-              backgroundColor: canSave ? c.pink700 : c.surfaceMuted,
-              foregroundColor: canSave ? c.inkInverse : c.inkMuted,
-              disabledBackgroundColor: c.surfaceMuted,
-              disabledForegroundColor: c.inkMuted,
-              minimumSize: const Size(0, 38),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(PelviRadius.sm),
-              ),
-            ),
-            child: Text(
-              saving ? 'Saving…' : 'Save changes',
-              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-            ),
+          ListenableBuilder(
+            listenable: notesCtrl,
+            builder: (context, _) {
+              final notesDirty =
+                  notesCtrl.text.trim() != (appt.notes ?? '').trim();
+              final canSave = canMutate &&
+                  !saving &&
+                  (fieldsDirty ||
+                      notesDirty ||
+                      (pracChanged && canReassign && selected != null));
+              return FilledButton(
+                onPressed: canSave ? onSave : null,
+                style: FilledButton.styleFrom(
+                  backgroundColor: canSave ? c.pink700 : c.surfaceMuted,
+                  foregroundColor: canSave ? c.inkInverse : c.inkMuted,
+                  disabledBackgroundColor: c.surfaceMuted,
+                  disabledForegroundColor: c.inkMuted,
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(PelviRadius.sm),
+                  ),
+                ),
+                child: Text(
+                  saving ? 'Saving…' : 'Save changes',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              );
+            },
           ),
           const SizedBox(height: 8),
           OutlinedButton(

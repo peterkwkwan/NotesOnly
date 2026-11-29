@@ -973,9 +973,15 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Stream<int> watchDefaultAppointmentMinutes({String? uid}) {
-    return select(settings)
+    // distinct: unrelated settings writes must not rebuild calendar listeners.
+    return (select(settings)
+          ..where((t) =>
+              t.key.equals(defaultAppointmentMinutesKey) |
+              t.key.equals(syncBoundUidKey) |
+              t.key.like('default_appointment_minutes__%')))
         .watch()
-        .asyncMap((_) => getDefaultAppointmentMinutes(uid: uid));
+        .asyncMap((_) => getDefaultAppointmentMinutes(uid: uid))
+        .distinct();
   }
 
   Future<String> getClinicHoursStart() async =>
@@ -991,9 +997,15 @@ class AppDatabase extends _$AppDatabase {
       setSetting(clinicHoursEndKey, hhmm);
 
   Stream<(String, String)> watchClinicHours() {
-    return select(settings).watch().asyncMap((_) async {
-      return (await getClinicHoursStart(), await getClinicHoursEnd());
-    });
+    return (select(settings)
+          ..where((t) =>
+              t.key.equals(clinicHoursStartKey) |
+              t.key.equals(clinicHoursEndKey)))
+        .watch()
+        .asyncMap((_) async {
+          return (await getClinicHoursStart(), await getClinicHoursEnd());
+        })
+        .distinct();
   }
 
   Future<String> getTimezone() async =>
@@ -1007,7 +1019,8 @@ class AppDatabase extends _$AppDatabase {
         .map((rows) {
           if (rows.isEmpty) return defaultTimezone;
           return rows.first.value;
-        });
+        })
+        .distinct();
   }
 
   Future<bool> getRecallNotificationsEnabled() async {
@@ -1074,7 +1087,14 @@ class AppDatabase extends _$AppDatabase {
   }
 
   Stream<String?> watchPractitionerName({String? uid}) {
-    return (select(settings)).watch().asyncMap((_) => getPractitionerName(uid: uid));
+    return (select(settings)
+          ..where((t) =>
+              t.key.equals(practitionerNameKey) |
+              t.key.equals(syncBoundUidKey) |
+              t.key.like('practitioner_name__%')))
+        .watch()
+        .asyncMap((_) => getPractitionerName(uid: uid))
+        .distinct();
   }
 
   Future<void> ensureDefaults() async {
