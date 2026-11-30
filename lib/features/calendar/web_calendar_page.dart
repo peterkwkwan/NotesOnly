@@ -89,6 +89,51 @@ String _weekRangeLabel(DateTime sunday) {
       '${saturday.day} ${_monthNames[saturday.month - 1]} ${saturday.year}';
 }
 
+/// Grid equality. Sync metadata and unpainted client columns must not rebuild.
+bool sameVisibleCalendarRows(
+  List<({Appointment appointment, Client client})> a,
+  List<({Appointment appointment, Client client})> b,
+) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final ap = a[i].appointment;
+    final bp = b[i].appointment;
+    if (ap.id != bp.id ||
+        ap.startsAt != bp.startsAt ||
+        ap.endsAt != bp.endsAt ||
+        ap.status != bp.status ||
+        ap.practitionerUid != bp.practitionerUid) {
+      return false;
+    }
+    final ac = a[i].client;
+    final bc = b[i].client;
+    if (ac.id != bc.id ||
+        ac.firstName != bc.firstName ||
+        ac.lastName != bc.lastName) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/// Create-panel picker. Diagnosis, notes, and sync status are not in the list.
+bool _samePickerClients(List<Client> a, List<Client> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final x = a[i];
+    final y = b[i];
+    if (x.id != y.id ||
+        x.firstName != y.firstName ||
+        x.lastName != y.lastName ||
+        x.phone != y.phone) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /// Figma `NotesOnly · Calendar` page body (desktop shell supplies chrome).
 class WebCalendarPage extends StatefulWidget {
   const WebCalendarPage({super.key});
@@ -122,6 +167,13 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   String _orgId = '';
   Set<String> _filterUids = {};
   Map<String, String> _memberNames = {};
+  List<OrgMember>? _rosterMembers;
+  String? _rosterSelf;
+  List<String>? _rosterUidsCache;
+  List<({Appointment appointment, Client client})>? _filteredSource;
+  Set<String>? _filteredUidsSeen;
+  List<({Appointment appointment, Client client})>? _filteredCache;
+
   /// Latest week/day grid geometry for drag-reschedule drops.
   final GlobalKey _scheduleGridKey = GlobalKey();
   List<DateTime> _gridDays = const [];
@@ -209,8 +261,9 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
     }
     _apptStart = start;
     _apptEnd = end;
-    return _apptStream =
-        db.watchAppointmentsWithClientInRange(start, end).distinct();
+    return _apptStream = db
+        .watchAppointmentsWithClientInRange(start, end)
+        .distinct(sameVisibleCalendarRows);
   }
 
   @override
@@ -302,11 +355,21 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       ];
 
   List<String> get _rosterUids {
+    final cached = _rosterUidsCache;
+    if (cached != null &&
+        identical(_rosterMembers, _members) &&
+        _rosterSelf == _selfUid) {
+      return cached;
+    }
+    _rosterMembers = _members;
+    _rosterSelf = _selfUid;
     final uids = [for (final m in _bookableMembers) m.uid];
     if (_selfUid.isNotEmpty && !uids.contains(_selfUid)) {
-      return [_selfUid, ...uids];
+      _rosterUidsCache = [_selfUid, ...uids];
+    } else {
+      _rosterUidsCache = uids;
     }
-    return uids;
+    return _rosterUidsCache!;
   }
 
   bool _matchesFilter(String practitionerUid) => matchesCalendarFilter(
@@ -328,11 +391,23 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   List<({Appointment appointment, Client client})> _filteredRows(
     List<({Appointment appointment, Client client})> rows,
   ) {
-    if (_filterUids.isEmpty) return rows;
-    return [
+    final cached = _filteredCache;
+    if (cached != null &&
+        identical(rows, _filteredSource) &&
+        identical(_filterUids, _filteredUidsSeen)) {
+      return cached;
+    }
+    _filteredSource = rows;
+    _filteredUidsSeen = _filterUids;
+    if (_filterUids.isEmpty) {
+      _filteredCache = rows;
+      return rows;
+    }
+    _filteredCache = [
       for (final r in rows)
         if (_matchesFilter(r.appointment.practitionerUid)) r,
     ];
+    return _filteredCache!;
   }
 
   String _nameForUid(String uid) {
@@ -2149,26 +2224,21 @@ class _WeekScheduleState extends State<_WeekSchedule> {
         left: _WeekSchedule._gutter,
         right: 0,
         top: 0,
-        height: clinicStart * _WeekSchedule._hourH,
-        child: ColoredBox(color: c.surfaceMuted.withValues(alpha: 0.55)),
-      ),
-      Positioned(
-        left: _WeekSchedule._gutter,
-        right: 0,
-        top: clinicEnd * _WeekSchedule._hourH,
         bottom: 0,
-        child: ColoredBox(color: c.surfaceMuted.withValues(alpha: 0.55)),
-      ),
-      for (var i = 0; i <= hours * 2; i++)
-        Positioned(
-          left: _WeekSchedule._gutter,
-          right: 0,
-          top: i * (_WeekSchedule._hourH / 2),
-          child: Container(
-            height: 1,
-            color: i.isEven ? c.border : c.surfaceMuted,
+        child: IgnorePointer(
+          child: CustomPaint(
+            painter: _HourGridPainter(
+              clinicStart: clinicStart,
+              clinicEnd: clinicEnd,
+              hours: hours,
+              hourH: _WeekSchedule._hourH,
+              shade: c.surfaceMuted.withValues(alpha: 0.55),
+              hourLine: c.border,
+              halfHourLine: c.surfaceMuted,
+            ),
           ),
         ),
+      ),
       for (var h = 0; h <= hours; h++)
         Positioned(
           left: 8,
@@ -2746,7 +2816,7 @@ class _NewAppointmentPanel extends StatelessWidget {
         border: Border.all(color: c.border),
       ),
       child: StreamBuilder<List<Client>>(
-        stream: db.watchClients(),
+        stream: db.watchClients().distinct(_samePickerClients),
         builder: (context, snap) {
           final clients = snap.data ?? const <Client>[];
           Client? selectedClient;
@@ -3437,5 +3507,61 @@ class _FieldBox extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+/// Shade outside clinic hours and the half-hour rules, one paint.
+class _HourGridPainter extends CustomPainter {
+  const _HourGridPainter({
+    required this.clinicStart,
+    required this.clinicEnd,
+    required this.hours,
+    required this.hourH,
+    required this.shade,
+    required this.hourLine,
+    required this.halfHourLine,
+  });
+
+  final int clinicStart;
+  final int clinicEnd;
+  final int hours;
+  final double hourH;
+  final Color shade;
+  final Color hourLine;
+  final Color halfHourLine;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shadePaint = Paint()..color = shade;
+    final topH = clinicStart * hourH;
+    if (topH > 0) {
+      canvas.drawRect(Rect.fromLTWH(0, 0, size.width, topH), shadePaint);
+    }
+    final bottomTop = clinicEnd * hourH;
+    if (bottomTop < size.height) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, bottomTop, size.width, size.height - bottomTop),
+        shadePaint,
+      );
+    }
+    final hourPaint = Paint()..color = hourLine;
+    final halfPaint = Paint()..color = halfHourLine;
+    for (var i = 0; i <= hours * 2; i++) {
+      canvas.drawRect(
+        Rect.fromLTWH(0, i * (hourH / 2), size.width, 1),
+        i.isEven ? hourPaint : halfPaint,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _HourGridPainter old) {
+    return clinicStart != old.clinicStart ||
+        clinicEnd != old.clinicEnd ||
+        hours != old.hours ||
+        hourH != old.hourH ||
+        shade != old.shade ||
+        hourLine != old.hourLine ||
+        halfHourLine != old.halfHourLine;
   }
 }
