@@ -388,8 +388,17 @@ class _CalendarScreenState extends State<CalendarScreen> {
                   SliverToBoxAdapter(
                     child: StreamBuilder(
                       stream: db.watchAppointmentsWithClientInRange(
-                        monthStart,
-                        monthEnd,
+                        // Leading/trailing week the grid shows outside this month.
+                        DateTime(
+                          monthStart.year,
+                          monthStart.month,
+                          monthStart.day - 6,
+                        ),
+                        DateTime(
+                          monthEnd.year,
+                          monthEnd.month,
+                          monthEnd.day + 6,
+                        ),
                       ),
                       builder: (context, snap) {
                         final counts = _countsFromRows(
@@ -764,9 +773,9 @@ class _MonthGrid extends StatelessWidget {
                       builder: (context) {
                         final index = row * 7 + col;
                         final dayNum = index - leading + 1;
-                        if (dayNum < 1 || dayNum > daysInMonth) {
-                          return const SizedBox(height: 52);
-                        }
+                        final inMonth =
+                            dayNum >= 1 && dayNum <= daysInMonth;
+                        // DateTime normalizes day 0 and day 32 into adjacent months.
                         final day = DateTime(month.year, month.month, dayNum);
                         final count = counts[day] ?? 0;
                         final isSelected = _sameDay(day, selected);
@@ -792,12 +801,15 @@ class _MonthGrid extends StatelessWidget {
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   children: [
                                     Text(
-                                      '$dayNum',
+                                      '${day.day}',
                                       style: text.labelLarge?.copyWith(
                                         fontWeight: FontWeight.w600,
                                         color: isSelected
                                             ? PelviColors.of(context).pink700
-                                            : PelviColors.of(context).ink,
+                                            : inMonth
+                                                ? PelviColors.of(context).ink
+                                                : PelviColors.of(context)
+                                                    .inkMuted,
                                         decoration: isToday && !isSelected
                                             ? TextDecoration.underline
                                             : TextDecoration.none,
