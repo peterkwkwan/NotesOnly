@@ -1,8 +1,10 @@
 'use strict';
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
+const { onDocumentWritten } = require('firebase-functions/v2/firestore');
 const { defineSecret } = require('firebase-functions/params');
 const { initializeApp } = require('firebase-admin/app');
+const { getAuth } = require('firebase-admin/auth');
 const { getFirestore, FieldValue, Timestamp } = require('firebase-admin/firestore');
 
 const { mintInviteToken, hashInviteToken } = require('./invite_crypto');
@@ -21,6 +23,7 @@ const {
 } = require('./invite_authz');
 const gcal = require('./gcal_oauth');
 const clientSummary = require('./client_summary');
+const apricot = require('./apricot_sync');
 
 initializeApp();
 const db = getFirestore();
@@ -30,8 +33,15 @@ const gmailAppPassword = defineSecret('GMAIL_APP_PASSWORD');
 const gcalOAuthClientId = defineSecret('GCAL_OAUTH_CLIENT_ID');
 const gcalOAuthClientSecret = defineSecret('GCAL_OAUTH_CLIENT_SECRET');
 const gcalTokenKey = defineSecret('GCAL_TOKEN_KEY');
+const apricotUsername = defineSecret('APRICOT_USERNAME');
+const apricotPassword = defineSecret('APRICOT_PASSWORD');
 
 const gcalSecrets = [gcalOAuthClientId, gcalOAuthClientSecret, gcalTokenKey];
+
+function injectApricotSecrets() {
+  if (apricotUsername.value()) process.env.APRICOT_USERNAME = apricotUsername.value();
+  if (apricotPassword.value()) process.env.APRICOT_PASSWORD = apricotPassword.value();
+}
 
 function injectGcalSecrets() {
   if (gcalOAuthClientId.value()) {
@@ -517,3 +527,39 @@ exports.acceptInvite = onCall({ region: 'us-central1' }, async (request) => {
     throw httpsError(err);
   }
 });
+
+exports.syncApricotAppointment = onDocumentWritten(
+  {
+    document: 'orgs/{orgId}/appointments/{appointmentId}',
+    secrets: [apricotUsername, apricotPassword],
+    region: 'us-central1',
+  },
+  async (event) => {
+    injectApricotSecrets();
+    const change = event.data;
+    if (!change) return;
+    const orgId = event.params.orgId;
+    const appointmentId = event.params.appointmentId;
+    const result = await apricot.syncAppointmentWrite({
+      db,
+      auth: getAuth(),
+      orgId,
+      appointmentId,
+      before: change.before && change.before.exists ? change.before.data() : null,
+      after: change.after && change.after.exists ? change.after.data() : null,
+    });
+    if (
+      !result ||
+      result.action === 'skip' ||
+      result.action === 'unchanged' ||
+      result.action === 'nothing-to-cancel'
+    ) {
+      return;
+    }
+    if (result.action === 'error') {
+      console.error('syncApricotAppointment', orgId, appointmentId, result.message);
+      return;
+    }
+    console.info('syncApricotAppointment', orgId, appointmentId, result.action);
+  },
+);

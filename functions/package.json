@@ -1,6 +1,6 @@
 {
   "name": "notesonly-functions",
-  "description": "NotesOnly Cloud Functions — invites, Google Calendar OAuth, client summary, diagnosis propose",
+  "description": "NotesOnly Cloud Functions — invites, Google Calendar OAuth, client summary, diagnosis propose, Apricot sync",
   "engines": {
     "node": "22"
   },

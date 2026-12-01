@@ -1,0 +1,650 @@
+'use strict';
+
+const { describe, it, before, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const {
+  syncAppointmentWrite,
+  nationalPhone,
+  resetForTests,
+  PRACTITIONER_EMAIL,
+} = require('../apricot_sync');
+
+const ORG = 'org1';
+const APPT = 'appt1';
+const UID = 'uid-pelvirun';
+const LINK = `orgs/${ORG}/appointments/${APPT}/apricot/link`;
+const CLIENT = `orgs/${ORG}/clients/client1`;
+const PHYSICIAN = '6ae5432917568b0009efa9f4';
+const CLINIC = '647f0bc1251b76000940892f';
+const BOOKING_TYPE = '6ae7e9fa233dad000926ed9f';
+const PHYSIO = '6ae7eae570047c0009d4f005';
+const ROS = '6736be053e26ea00093518ea';
+const BOOKING_ID = '6b0d8c95612c0000090e201c';
+const BOOKING_CODE = 'BK-20261130-00078';
+const PATIENT_ID = '6b03965aeb8f57000a58c4e1';
+
+before(() => {
+  process.env.APRICOT_USERNAME = 'fixture-user';
+  process.env.APRICOT_PASSWORD = 'fixture-password';
+});
+
+beforeEach(() => {
+  resetForTests();
+});
+
+function ts(iso) {
+  const date = new Date(iso);
+  return { toDate: () => date };
+}
+
+function memoryDb(initial) {
+  const docs = new Map(Object.entries(initial || {}));
+  function docRef(path) {
+    return {
+      path,
+      collection(name) {
+        return collectionRef(`${path}/${name}`);
+      },
+      async get() {
+        const data = docs.get(path);
+        return {
+          exists: data !== undefined,
+          data() {
+            return data && { ...data };
+          },
+        };
+      },
+      async set(data, opts) {
+        const prev = docs.get(path);
+        docs.set(path, opts && opts.merge && prev ? { ...prev, ...data } : { ...data });
+      },
+    };
+  }
+  function collectionRef(path) {
+    return {
+      doc(id) {
+        return docRef(`${path}/${id}`);
+      },
+    };
+  }
+  return {
+    docs,
+    collection(name) {
+      return collectionRef(name);
+    },
+    async runTransaction(fn) {
+      return fn({
+        get: (ref) => ref.get(),
+        set: (ref, data, opts) => ref.set(data, opts),
+      });
+    },
+  };
+}
+
+function clientDoc(overrides) {
+  return {
+    firstName: 'PETER',
+    lastName: 'KWAN',
+    phone: '+85260174382',
+    ...overrides,
+  };
+}
+
+function appointment(overrides) {
+  return {
+    practitionerUid: UID,
+    clientId: 'client1',
+    startsAt: ts('2026-12-01T08:00:00.000Z'),
+    endsAt: ts('2026-12-01T08:45:00.000Z'),
+    status: 0,
+    deletedAt: null,
+    ...overrides,
+  };
+}
+
+function loginStep(token = 'fixture-access') {
+  return {
+    url: '/auth/login',
+    method: 'POST',
+    assert(call) {
+      assert.equal(call.headers.Cookie, undefined);
+      assert.equal(call.headers.Authorization, undefined);
+      assert.deepEqual(call.body, {
+        password: 'fixture-password',
+        rememberMe: true,
+        username: 'fixture-user',
+      });
+    },
+    json: { isTwoFA: false, expires_in: 35988, token_type: 'bearer', scope: 'openid' },
+    cookies: [
+      `access_token=${token}; Path=/; HttpOnly`,
+      'iat=1710000000; Path=/; HttpOnly',
+      'refresh_token=fixture-refresh; Path=/; Max-Age=604797; HttpOnly',
+    ],
+  };
+}
+
+function scriptedFetch(steps) {
+  const calls = [];
+  let index = 0;
+  const fetchImpl = async (url, init = {}) => {
+    const call = {
+      url: String(url),
+      method: init.method || 'GET',
+      headers: init.headers || {},
+      body: init.body ? JSON.parse(init.body) : undefined,
+    };
+    calls.push(call);
+    const step = steps[index];
+    index += 1;
+    if (!step) throw new Error(`unexpected ${call.method} ${call.url}`);
+    if (step.url && !call.url.includes(step.url)) {
+      throw new Error(`expected ${step.url} got ${call.method} ${call.url}`);
+    }
+    if (step.method && step.method !== call.method) {
+      throw new Error(`expected method ${step.method} got ${call.method} ${call.url}`);
+    }
+    if (step.assert) step.assert(call);
+    const json = Object.prototype.hasOwnProperty.call(step, 'json') ? step.json : {};
+    return {
+      status: step.status || 200,
+      headers: { getSetCookie: () => step.cookies || [] },
+      async text() {
+        return json == null ? '' : JSON.stringify(json);
+      },
+    };
+  };
+  return { fetchImpl, calls };
+}
+
+function createdBooking(overrides) {
+  return {
+    id: BOOKING_ID,
+    code: BOOKING_CODE,
+    cpId: PATIENT_ID,
+    clinicPatient: { id: PATIENT_ID, code: 'A04621', fullName: 'NICHOLAS WU' },
+    bookingTime: '2026-12-01T08:00:00.000Z',
+    bookingEndTime: '2026-12-01T08:45:00.000Z',
+    interval: 45,
+    clinic: { id: CLINIC, name: 'Amber Central' },
+    practitioner: { id: PHYSICIAN, name: 'stored from api' },
+    bookingType: { id: BOOKING_TYPE, name: 'Physio' },
+    visitReasons: [{ id: PHYSIO, name: 'Physio' }],
+    type: 1,
+    ...overrides,
+  };
+}
+
+function creates(calls) {
+  return calls.filter((call) => call.method === 'POST' && call.url.endsWith('/booking-details'));
+}
+
+async function run(db, fetchImpl, opts = {}) {
+  return syncAppointmentWrite({
+    db,
+    fetch: fetchImpl,
+    orgId: ORG,
+    appointmentId: APPT,
+    before: opts.before || null,
+    after: opts.after,
+    targetUid: Object.prototype.hasOwnProperty.call(opts, 'targetUid') ? opts.targetUid : UID,
+    username: opts.username,
+    password: opts.password,
+    auth: opts.auth,
+    now: opts.now || (() => Date.parse('2026-12-01T00:00:00.000Z')),
+  });
+}
+
+function assertNoSecrets(calls, db) {
+  const stored = JSON.stringify([...db.docs.values()]);
+  assert.equal(stored.includes('fixture-password'), false);
+  assert.equal(stored.includes('fixture-user'), false);
+  for (const call of calls) {
+    assert.equal(call.headers.Authorization, undefined);
+    assert.equal(call.headers.authorization, undefined);
+    assert.equal(String(call.url).includes('aepsmssope'), false);
+    if (String(call.url).includes('/auth/login')) continue;
+    const blob = `${JSON.stringify(call.body || {})} ${JSON.stringify(call.headers)}`;
+    assert.equal(blob.includes('fixture-password'), false);
+    assert.equal(blob.includes('fixture-user'), false);
+  }
+}
+
+describe('nationalPhone', () => {
+  it('strips Hong Kong country code from E.164', () => {
+    assert.equal(nationalPhone('+85260174382'), '60174382');
+    assert.equal(nationalPhone('60174382'), '60174382');
+    assert.equal(PRACTITIONER_EMAIL, 'pelvirun@gmail.com');
+  });
+});
+
+describe('syncAppointmentWrite', () => {
+  it('ignores practitioners other than pelvirun@gmail.com, including the display name Mandy Shum', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([]);
+    const named = await run(db, fetchImpl, {
+      after: appointment({ practitionerUid: 'someone-else', notes: 'Mandy Shum' }),
+    });
+    const labeled = await run(db, fetchImpl, {
+      after: appointment({ practitionerUid: 'Mandy Shum' }),
+    });
+    assert.equal(named.action, 'skip');
+    assert.equal(labeled.action, 'skip');
+    assert.equal(calls.length, 0);
+    assert.equal(db.docs.has(LINK), false);
+  });
+
+  it('resolves pelvirun@gmail.com to a uid and does not call Apricot for anyone else', async () => {
+    const db = memoryDb();
+    const seen = [];
+    const auth = {
+      async getUserByEmail(email) {
+        seen.push(email);
+        return { uid: UID };
+      },
+    };
+    const { fetchImpl, calls } = scriptedFetch([]);
+    const first = await run(db, fetchImpl, {
+      after: appointment({ practitionerUid: 'other-uid' }),
+      targetUid: undefined,
+      auth,
+    });
+    const second = await run(db, fetchImpl, {
+      after: appointment({ practitionerUid: 'other-uid' }),
+      targetUid: undefined,
+      auth,
+    });
+    assert.equal(first.action, 'skip');
+    assert.equal(second.action, 'skip');
+    assert.deepEqual(seen, ['pelvirun@gmail.com']);
+    assert.equal(calls.length, 0);
+  });
+
+  it('creates a new Apricot patient when search is empty', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const booking = createdBooking();
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: '/clinic-patients?keyword=60174382', json: [] },
+      {
+        url: '/checkClash/',
+        json: [],
+        assert(call) {
+          assert.equal(
+            call.url,
+            'https://apricotvita.com/services/aepsmsope/api/booking-details/checkClash/' +
+              `practitioner/${PHYSICIAN}/clinic/${CLINIC}/DOCTOR_LOCATION` +
+              '?startTime=2026-12-01T08%3A00%3A00.000Z' +
+              '&endTime=2026-12-01T08%3A45%3A00.000Z&bookingId=',
+          );
+        },
+      },
+      {
+        url: '/api/booking-details',
+        method: 'POST',
+        json: booking,
+        assert(call) {
+          assert.equal(call.url, 'https://apricotvita.com/services/aepsmsope/api/booking-details');
+          assert.deepEqual(call.body, {
+            isRecur: false,
+            recur: { endType: '0', interval: 1, intervalUnit: 'WEEK', occurrence: 4 },
+            bookingTime: '2026-12-01T08:00:00.000Z',
+            bookingEndTime: '2026-12-01T08:45:00.000Z',
+            practitioner: { id: PHYSICIAN },
+            bookingType: { id: BOOKING_TYPE },
+            visitReasons: [{ id: PHYSIO }],
+            clinic: { id: CLINIC },
+            clinicPatient: {
+              firstName: 'PETER KWAN',
+              phoneNum: '60174382',
+              privateSetting: { clinics: [], isPrivate: false },
+            },
+            interval: 45,
+            type: 1,
+          });
+          assert.match(call.headers.Cookie, /access_token=fixture-access/);
+          assert.match(call.headers.Cookie, /iat=1710000000/);
+          assert.match(call.headers.Cookie, /refresh_token=fixture-refresh/);
+        },
+      },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'create');
+    const link = db.docs.get(LINK);
+    assert.equal(link.bookingId, BOOKING_ID);
+    assert.equal(link.bookingCode, BOOKING_CODE);
+    assert.equal(link.patientId, PATIENT_ID);
+    assert.equal(link.booking.clinic.name, 'Amber Central');
+    assert.equal(link.error, null);
+    const session = db.docs.get('apricotAuth/session');
+    assert.deepEqual(Object.keys(session).sort(), [
+      'access_token',
+      'expiresAtMs',
+      'iat',
+      'refresh_token',
+    ]);
+    assertNoSecrets(calls, db);
+  });
+
+  it('reuses one search match and does not send the name again', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID, phoneNum: '60174382' }] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'create');
+    const post = calls.find((call) => call.method === 'POST' && call.url.endsWith('/booking-details'));
+    assert.deepEqual(post.body.clinicPatient, { id: PATIENT_ID });
+  });
+
+  it('does not guess when several patients match', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [{ id: 'a' }, { id: 'b' }] },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(db.docs.get(LINK).error, /not guessing/);
+    assert.equal(calls.some((call) => call.url.includes('checkClash')), false);
+    assert.equal(creates(calls).length, 0);
+  });
+
+  it('stops when the staff account requires 2FA', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      {
+        url: '/auth/login',
+        method: 'POST',
+        json: { isTwoFA: true },
+      },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /2FA/);
+    assert.equal(calls.length, 1);
+    assert.equal(db.docs.has('apricotAuth/session'), false);
+  });
+
+  it('signs in again after a 401 and does not invent a refresh call', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep('fixture-access-a'),
+      { url: 'keyword=60174382', status: 401, json: null },
+      loginStep('fixture-access-b'),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'create');
+    const logins = calls.filter((call) => call.url.includes('/auth/login'));
+    assert.equal(logins.length, 2);
+    const searches = calls.filter((call) => call.url.includes('clinic-patients'));
+    assert.match(searches[1].headers.Cookie, /access_token=fixture-access-b/);
+    assert.equal(calls.some((call) => call.url.includes('refresh')), false);
+  });
+
+  it('does not create again when the link already has a booking id', async () => {
+    const stored = {
+      id: '6b0edc3c612c9000090fd88d',
+      code: 'BK-20261201-00078',
+      cpid: '6b0edc3c612c9000090fd88b',
+      clinic: { id: CLINIC, name: 'Amber Central' },
+      clinicPatient: { id: '6b0edc3c612c9000090fd88b', firstName: 'PETER KWAN' },
+      visitReasons: [{ id: ROS, name: 'ROS' }],
+      bookingType: { id: BOOKING_TYPE, name: 'Physio' },
+      practitioner: { id: PHYSICIAN, name: 'stored from api' },
+      bookingTime: '2026-12-01T07:00:00.000Z',
+      bookingEndTime: '2026-12-01T07:45:00.000Z',
+      interval: 45,
+      recur: {
+        recurId: '',
+        recurGroupId: '',
+        interval: 1,
+        intervalUnit: 'WEEK',
+        endType: '0',
+        occurrence: 4,
+      },
+      type: 1,
+    };
+    const db = memoryDb({
+      [CLIENT]: clientDoc(),
+      [LINK]: {
+        bookingId: stored.id,
+        bookingCode: stored.code,
+        patientId: stored.cpid,
+        booking: stored,
+        removed: false,
+        error: null,
+      },
+    });
+    const updated = {
+      ...stored,
+      bookingTime: '2026-12-01T08:00:00.000Z',
+      bookingEndTime: '2026-12-01T08:45:00.000Z',
+      clinic: { id: CLINIC },
+    };
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      {
+        url: `bookingId=${stored.id}`,
+        json: [],
+      },
+      {
+        url: 'recurApplyType=0',
+        method: 'PUT',
+        json: updated,
+        assert(call) {
+          assert.equal(
+            call.url,
+            'https://apricotvita.com/services/aepsmsope/api/booking-details?recurApplyType=0',
+          );
+          assert.equal(call.body.id, stored.id);
+          assert.equal(call.body.code, stored.code);
+          assert.equal(call.body.bookingTime, '2026-12-01T08:00:00.000Z');
+          assert.equal(call.body.bookingEndTime, '2026-12-01T08:45:00.000Z');
+          assert.equal(call.body.interval, 45);
+          assert.deepEqual(call.body.clinic, { id: CLINIC });
+          assert.deepEqual(call.body.clinicPatient, { id: stored.cpid });
+          assert.deepEqual(call.body.practitioner, { id: PHYSICIAN });
+          assert.deepEqual(call.body.bookingType, { id: BOOKING_TYPE });
+          assert.deepEqual(call.body.visitReasons, [{ id: ROS }]);
+          assert.deepEqual(call.body.recur, stored.recur);
+        },
+      },
+    ]);
+    const before = appointment({
+      startsAt: ts('2026-12-01T07:00:00.000Z'),
+      endsAt: ts('2026-12-01T07:45:00.000Z'),
+    });
+    const after = appointment();
+    const result = await run(db, fetchImpl, { before, after });
+    assert.equal(result.action, 'update');
+    assert.equal(creates(calls).length, 0);
+    assert.equal(db.docs.get(LINK).booking.bookingTime, '2026-12-01T08:00:00.000Z');
+    assert.equal(db.docs.get(LINK).bookingCode, stored.code);
+
+    const again = scriptedFetch([]);
+    const second = await run(db, again.fetchImpl, { before: after, after });
+    assert.equal(second.action, 'unchanged');
+    assert.equal(again.calls.length, 0);
+  });
+
+  it('uses the default duration when endsAt is missing', async () => {
+    const db = memoryDb({
+      [CLIENT]: clientDoc(),
+      [`orgs/${ORG}/settings/default_appointment_minutes__${UID}`]: { value: '45' },
+    });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, {
+      after: appointment({ endsAt: null }),
+    });
+    assert.equal(result.action, 'create');
+    const post = creates(calls)[0];
+    assert.equal(post.body.interval, 45);
+    assert.equal(post.body.bookingEndTime, '2026-12-01T08:45:00.000Z');
+  });
+
+  it('cancels with the stored id and does nothing when there is no id', async () => {
+    const db = memoryDb({
+      [LINK]: { bookingId: '6b0ed658b0865b000983dd96', bookingCode: 'BK-20261201-00001', booking: { id: '6b0ed658b0865b000983dd96' } },
+    });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      {
+        url: '/booking-details/remove?recurApplyType=0',
+        method: 'PUT',
+        json: { code: '200', message: 'SUCCESS' },
+        assert(call) {
+          assert.deepEqual(call.body, ['6b0ed658b0865b000983dd96']);
+        },
+      },
+    ]);
+    const cancelled = await run(db, fetchImpl, {
+      before: appointment(),
+      after: appointment({ status: 2 }),
+    });
+    assert.equal(cancelled.action, 'cancel');
+    assert.equal(db.docs.get(LINK).removed, true);
+    assert.equal(db.docs.get(LINK).bookingId, '6b0ed658b0865b000983dd96');
+    assertNoSecrets(calls, db);
+
+    const noId = memoryDb({ [CLIENT]: clientDoc() });
+    const quiet = scriptedFetch([]);
+    const skipped = await run(noId, quiet.fetchImpl, {
+      after: appointment({ status: 2 }),
+    });
+    assert.equal(skipped.action, 'nothing-to-cancel');
+    assert.equal(quiet.calls.length, 0);
+
+    const deleted = memoryDb({
+      [LINK]: { bookingId: '6b0ed658b0865b000983dd96', booking: { id: '6b0ed658b0865b000983dd96' } },
+    });
+    const delFetch = scriptedFetch([
+      loginStep(),
+      { url: '/remove?recurApplyType=0', method: 'PUT', json: { code: '200', message: 'SUCCESS' } },
+    ]);
+    const hard = await run(deleted, delFetch.fetchImpl, { before: appointment(), after: null });
+    assert.equal(hard.action, 'cancel');
+
+    const softDb = memoryDb({
+      [LINK]: { bookingId: '6b0ed658b0865b000983dd96', booking: { id: '6b0ed658b0865b000983dd96' } },
+    });
+    const softFetch = scriptedFetch([
+      loginStep(),
+      { url: '/remove?recurApplyType=0', method: 'PUT', json: { code: '200', message: 'SUCCESS' } },
+    ]);
+    const soft = await run(softDb, softFetch.fetchImpl, {
+      before: appointment(),
+      after: appointment({ deletedAt: ts('2026-12-01T09:00:00.000Z') }),
+    });
+    assert.equal(soft.action, 'cancel');
+  });
+
+  it('cancels when the appointment leaves pelvirun and does not book the new practitioner', async () => {
+    const db = memoryDb({
+      [LINK]: { bookingId: BOOKING_ID, bookingCode: BOOKING_CODE, booking: { id: BOOKING_ID } },
+    });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: '/remove?', method: 'PUT', json: { code: '200', message: 'SUCCESS' } },
+    ]);
+    const result = await run(db, fetchImpl, {
+      before: appointment(),
+      after: appointment({ practitionerUid: 'other-uid' }),
+    });
+    assert.equal(result.action, 'cancel');
+    assert.equal(creates(calls).length, 0);
+  });
+
+  it('matches the login email when practitionerUid is pelvirun@gmail.com', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, {
+      after: appointment({ practitionerUid: 'pelvirun@gmail.com' }),
+      targetUid: 'different-uid',
+    });
+    assert.equal(result.action, 'create');
+  });
+
+  it('does not create when checkClash is not an empty list', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [{ id: 'taken' }] },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /checkClash was not empty/);
+    assert.equal(creates(calls).length, 0);
+    assert.equal(db.docs.get(LINK).creating, false);
+  });
+
+  it('refuses a second create while a claim is fresh, then steals a stale claim', async () => {
+    const now = Date.parse('2026-12-01T00:00:00.000Z');
+    const busyDb = memoryDb({
+      [CLIENT]: clientDoc(),
+      [LINK]: { creating: true, creatingAt: new Date(now).toISOString() },
+    });
+    const busyFetch = scriptedFetch([]);
+    const busy = await run(busyDb, busyFetch.fetchImpl, { after: appointment(), now: () => now });
+    assert.equal(busy.action, 'busy');
+    assert.equal(busyFetch.calls.length, 0);
+
+    const staleDb = memoryDb({
+      [CLIENT]: clientDoc(),
+      [LINK]: { creating: true, creatingAt: new Date(now - 10 * 60 * 1000).toISOString() },
+    });
+    const staleFetch = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const stolen = await run(staleDb, staleFetch.fetchImpl, { after: appointment(), now: () => now });
+    assert.equal(stolen.action, 'create');
+  });
+
+  it('does not call Apricot when credentials are missing', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([]);
+    const result = await run(db, fetchImpl, {
+      after: appointment(),
+      username: '',
+      password: '',
+    });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /credentials/);
+    assert.equal(calls.length, 0);
+    assert.equal(JSON.stringify(db.docs.get(LINK)).includes('fixture-password'), false);
+  });
+
+  it('does not create a patient when search by name finds nobody and there is no phone', async () => {
+    const db = memoryDb({
+      [CLIENT]: clientDoc({ phone: '', firstName: 'PETER', lastName: 'KWAN' }),
+    });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=PETER%20KWAN', json: [] },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /name and phone/);
+    assert.equal(creates(calls).length, 0);
+  });
+});
