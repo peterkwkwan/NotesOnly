@@ -956,6 +956,72 @@ void main() {
     );
   });
 
+  test('moving a 45-minute visit does not overlap the slot it only touches', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    await db.ensureDefaults();
+
+    final a = await db.insertClient(firstName: 'Ada', lastName: 'Lovelace');
+    final b = await db.insertClient(firstName: 'Grace', lastName: 'Hopper');
+    await db.insertAppointment(
+      clientId: a,
+      startsAt: DateTime(2026, 10, 28, 10, 45),
+      endsAt: DateTime(2026, 10, 28, 11, 30),
+    );
+
+    // Old end is before the new start, so a stale endsAt must not fall back to 60.
+    final early = await db.insertAppointment(
+      clientId: b,
+      startsAt: DateTime(2026, 10, 28, 9),
+      endsAt: DateTime(2026, 10, 28, 9, 45),
+    );
+    expect(
+      await db.updateAppointment(
+        id: early,
+        startsAt: DateTime(2026, 10, 28, 10),
+      ),
+      isTrue,
+    );
+    expect(
+      (await db.getAppointment(early))!.endsAt,
+      DateTime(2026, 10, 28, 10, 45),
+    );
+    expect(
+      await db.updateAppointment(
+        id: early,
+        startsAt: DateTime(2026, 10, 28, 8),
+      ),
+      isTrue,
+    );
+
+    // Old end is still after 10:00; length stays 45, it does not keep 12:45.
+    final later = await db.insertAppointment(
+      clientId: b,
+      startsAt: DateTime(2026, 10, 28, 12),
+      endsAt: DateTime(2026, 10, 28, 12, 45),
+    );
+    expect(
+      await db.updateAppointment(
+        id: later,
+        startsAt: DateTime(2026, 10, 28, 10),
+      ),
+      isTrue,
+    );
+    expect(
+      (await db.getAppointment(later))!.endsAt,
+      DateTime(2026, 10, 28, 10, 45),
+    );
+
+    // 10:15–11:00 still overlaps the 10:45 booking.
+    await expectLater(
+      db.updateAppointment(
+        id: later,
+        startsAt: DateTime(2026, 10, 28, 10, 15),
+      ),
+      throwsA(isA<AppointmentConflictException>()),
+    );
+  });
+
   test('deleteAppointment soft-deletes row and unlinks note', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);

@@ -1768,10 +1768,20 @@ class AppDatabase extends _$AppDatabase {
     final nextClientId = clientId ?? existing.clientId;
     final clientChanged = nextClientId != existing.clientId;
     final nextStatus = status ?? existing.status;
+    // Omitted endsAt keeps this visit's length. The old absolute end is not
+    // a duration: once it is no longer after the new start, the overlap check
+    // would substitute the clinic default (60) and treat 10:00–10:45 as 10:00–11:00.
+    final storedEnd = existing.endsAt;
+    final carriedDuration =
+        storedEnd != null && storedEnd.isAfter(existing.startsAt)
+            ? storedEnd.difference(existing.startsAt)
+            : null;
+    final DateTime? nextEndsAt = endsAt ??
+        (carriedDuration == null ? null : startsAt.add(carriedDuration));
     if (nextStatus != AppointmentStatus.cancelled) {
       final conflict = await findOverlappingAppointment(
         startsAt: startsAt,
-        endsAt: endsAt ?? existing.endsAt,
+        endsAt: nextEndsAt,
         clientId: nextClientId,
         practitionerUid: nextUid,
         excludeId: id,
@@ -1789,7 +1799,7 @@ class AppDatabase extends _$AppDatabase {
     final n = await (update(appointments)..where((t) => t.id.equals(id))).write(
       AppointmentsCompanion(
         startsAt: Value(startsAt),
-        endsAt: endsAt == null ? const Value.absent() : Value(endsAt),
+        endsAt: nextEndsAt == null ? const Value.absent() : Value(nextEndsAt),
         status: status == null ? const Value.absent() : Value(status),
         notes: notes == null
             ? const Value.absent()
