@@ -65,6 +65,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
   late DateTime _day;
   late TimeOfDay _time;
   int _durationMins = 60;
+  int _baselineDurationMins = 60;
   AppointmentStatus _status = AppointmentStatus.scheduled;
   int? _clientId;
   bool _saving = false;
@@ -93,9 +94,19 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
       _status = existing.status;
       _clientId = existing.clientId;
       _notesCtrl.text = existing.notes ?? '';
+      final end = existing.endsAt;
+      var hasEnd = false;
+      if (end != null && end.isAfter(existing.startsAt)) {
+        hasEnd = true;
+        _durationMins = AppDatabase.snapAppointmentDuration(
+          end.difference(existing.startsAt).inMinutes,
+        );
+        _baselineDurationMins = _durationMins;
+      }
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _loadHasNote();
         _loadCanMutate();
+        if (!hasEnd) _loadDefaultDuration();
       });
     } else {
       final seed = widget.initialDay ?? DateTime.now();
@@ -138,6 +149,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     return _clientId != e.clientId ||
         _status != e.status ||
         notes != existingNotes ||
+        _durationMins != _baselineDurationMins ||
         _startsAt.year != e.startsAt.year ||
         _startsAt.month != e.startsAt.month ||
         _startsAt.day != e.startsAt.day ||
@@ -226,9 +238,10 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
   Future<void> _loadDefaultDuration() async {
     final mins =
         await AppDatabaseProvider.of(context).getDefaultAppointmentMinutes();
-    if (!mounted || _editing) return;
+    if (!mounted) return;
     setState(() {
       _durationMins = AppDatabase.snapAppointmentDuration(mins);
+      if (_editing) _baselineDurationMins = _durationMins;
     });
   }
 
@@ -251,6 +264,17 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
 
   DateTime get _endsAt =>
       _startsAt.add(Duration(minutes: _durationMins));
+
+  // Non-choice ends stay put until Duration itself changes.
+  DateTime _editEndsAt(Appointment existing) {
+    final end = existing.endsAt;
+    if (_durationMins == _baselineDurationMins &&
+        end != null &&
+        end.isAfter(existing.startsAt)) {
+      return _startsAt.add(end.difference(existing.startsAt));
+    }
+    return _endsAt;
+  }
 
   Future<void> _pickDate() async {
     final picked = await showDatePicker(
@@ -424,6 +448,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
         await db.updateAppointment(
           id: widget.existing!.id,
           startsAt: _startsAt,
+          endsAt: _editEndsAt(widget.existing!),
           status: _status,
           clientId: clientId,
           notes: _notesCtrl.text,
@@ -607,25 +632,23 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
               onTap: _editing && !_canMutate ? null : _pickTime,
               trailing: Icons.schedule_outlined,
             ),
-            if (!_editing) ...[
+            const SizedBox(height: PelviSpace.md),
+            Text('DURATION', style: text.labelMedium),
+            const SizedBox(height: PelviSpace.xs),
+            _fieldTap(
+              value: '$_durationMins min',
+              hint: '',
+              onTap: _editing && !_canMutate ? null : _pickDuration,
+            ),
+            if (!_editing && _canAssignPractitioner) ...[
               const SizedBox(height: PelviSpace.md),
-              Text('DURATION', style: text.labelMedium),
+              Text('PRACTITIONER', style: text.labelMedium),
               const SizedBox(height: PelviSpace.xs),
               _fieldTap(
-                value: '$_durationMins min',
-                hint: '',
-                onTap: _pickDuration,
+                value: _practitionerLabel(),
+                hint: 'Select practitioner',
+                onTap: _bookable.isEmpty ? null : _pickPractitioner,
               ),
-              if (_canAssignPractitioner) ...[
-                const SizedBox(height: PelviSpace.md),
-                Text('PRACTITIONER', style: text.labelMedium),
-                const SizedBox(height: PelviSpace.xs),
-                _fieldTap(
-                  value: _practitionerLabel(),
-                  hint: 'Select practitioner',
-                  onTap: _bookable.isEmpty ? null : _pickPractitioner,
-                ),
-              ],
             ],
             const SizedBox(height: PelviSpace.md),
             Text('STATUS', style: text.labelMedium),

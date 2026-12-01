@@ -1091,6 +1091,9 @@ void main() {
 
   testWidgets('edit appointment: book again under title, delete in footer',
       (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
 
@@ -1122,6 +1125,8 @@ void main() {
     expect(find.text('Create SOAP note'), findsOneWidget);
     expect(find.text('Book again'), findsOneWidget);
     expect(find.byIcon(Icons.event_repeat), findsOneWidget);
+    expect(find.text('DURATION'), findsOneWidget);
+    expect(find.text('60 min'), findsOneWidget);
     expect(find.text('Delete appointment'), findsOneWidget);
     expect(find.text('Save changes'), findsNothing);
     expect(find.byIcon(Icons.more_horiz), findsNothing);
@@ -1143,7 +1148,82 @@ void main() {
     await tester.tap(find.text('Book again'));
     await tester.pumpAndSettle();
     expect(find.text('New appointment'), findsOneWidget);
-    expect(find.text('60 min'), findsOneWidget);
+    final createForm = find.ancestor(
+      of: find.text('New appointment'),
+      matching: find.byType(AppointmentFormScreen),
+    );
+    expect(
+      find.descendant(of: createForm, matching: find.text('60 min')),
+      findsOneWidget,
+    );
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pump(const Duration(milliseconds: 50));
+  });
+
+  testWidgets('edit appointment duration saves and keeps a non-choice length',
+      (tester) async {
+    await tester.binding.setSurfaceSize(const Size(400, 1400));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+
+    final clientId = await db.insertClient(
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+    );
+    final apptId = await db.insertAppointment(
+      clientId: clientId,
+      startsAt: DateTime(2026, 10, 29, 10, 0),
+      endsAt: DateTime(2026, 10, 29, 10, 50),
+      practitionerUid: 'prac-1',
+    );
+
+    final nav = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(
+      AppDatabaseProvider(
+        database: db,
+        syncEngine: const StubSyncEngine(),
+        child: MaterialApp(
+          navigatorKey: nav,
+          home: const Scaffold(body: Text('root')),
+        ),
+      ),
+    );
+
+    Future<void> open() async {
+      final appt = (await db.getAppointment(apptId))!;
+      nav.currentState!.push(
+        MaterialPageRoute<void>(
+          builder: (_) => AppointmentFormScreen(existing: appt),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await open();
+    expect(find.text('45 min'), findsOneWidget);
+    expect(find.text('Save changes'), findsNothing);
+
+    await tester.enterText(find.byType(TextField), 'note only');
+    await tester.pump();
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    var saved = (await db.getAppointment(apptId))!;
+    expect(saved.endsAt, DateTime(2026, 10, 29, 10, 50));
+    expect(saved.notes, 'note only');
+
+    await open();
+    await tester.tap(find.text('45 min'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('90 min'));
+    await tester.pumpAndSettle();
+    expect(find.text('Save changes'), findsOneWidget);
+    await tester.tap(find.text('Save changes'));
+    await tester.pumpAndSettle();
+    saved = (await db.getAppointment(apptId))!;
+    expect(saved.endsAt, DateTime(2026, 10, 29, 11, 30));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump(const Duration(milliseconds: 50));
