@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/appointment_overlap.dart';
+import '../../data/apricot_link_snack.dart';
 import '../../data/auth.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
@@ -703,6 +704,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         visitReason: _visitReasonCtrl.text,
         practitionerUid: pracChanged ? uid : null,
       );
+      watchApricotAfterSave(db, row.appointment.id);
       if (!mounted) return;
       setState(() {
         _reassign = null;
@@ -755,6 +757,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         startsAt: newStartsAt,
         endsAt: newEndsAt,
       );
+      watchApricotAfterSave(db, old.id);
       if (!mounted) return;
       if (_reassign?.appointment.id == old.id) {
         setState(() {
@@ -860,6 +863,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
     setState(() => _saving = true);
     try {
       await db.deleteAppointment(row.appointment.id);
+      watchApricotAfterSave(db, row.appointment.id);
       if (!mounted) return;
       setState(() {
         _reassign = null;
@@ -900,7 +904,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       final uid = _canReassign && _createPractitionerUid.isNotEmpty
           ? _createPractitionerUid
           : _selfUid;
-      await db.insertAppointment(
+      final id = await db.insertAppointment(
         clientId: clientId,
         startsAt: startsAt,
         endsAt: endsAt,
@@ -909,6 +913,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         visitReason: _visitReasonCtrl.text,
         practitionerUid: uid.isEmpty ? null : uid,
       );
+      watchApricotAfterSave(db, id);
       if (!mounted) return;
       setState(() {
         _panelOpen = false;

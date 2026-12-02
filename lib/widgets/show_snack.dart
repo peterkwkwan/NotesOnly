@@ -19,9 +19,11 @@ void showPelviSnackBar(
   String? actionLabel,
   VoidCallback? onAction,
   PelviSnackTone? tone,
+  IconData? icon,
 }) {
   final media = MediaQuery.of(context);
   final desktop = media.size.width >= _kDesktopSnackMinWidth;
+  final resolved = tone ?? _inferTone(message);
   if (desktop) {
     _showDesktopSnack(
       context,
@@ -29,7 +31,8 @@ void showPelviSnackBar(
       detail: detail,
       actionLabel: actionLabel,
       onAction: onAction,
-      tone: tone ?? _inferTone(message),
+      tone: resolved,
+      icon: icon,
     );
     return;
   }
@@ -40,11 +43,42 @@ void showPelviSnackBar(
 
   ScaffoldMessenger.of(context).showSnackBar(
     SnackBar(
-      content: Text(message, softWrap: true),
+      content: icon == null
+          ? Text(message, softWrap: true)
+          : Row(
+              children: [
+                Icon(icon, color: _snackIconColor(resolved)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(message, softWrap: true),
+                      if (detail != null && detail.isNotEmpty) ...[
+                        const SizedBox(height: 2),
+                        Text(detail, softWrap: true),
+                      ],
+                    ],
+                  ),
+                ),
+              ],
+            ),
       behavior: SnackBarBehavior.floating,
       margin: const EdgeInsets.fromLTRB(side, 0, side, bottomGap),
     ),
   );
+}
+
+Color _snackIconColor(PelviSnackTone tone) {
+  switch (tone) {
+    case PelviSnackTone.success:
+      return const Color(0xFF1B9E4B);
+    case PelviSnackTone.error:
+      return PelviColors.danger;
+    case PelviSnackTone.warning:
+      return PelviColors.warning;
+  }
 }
 
 PelviSnackTone _inferTone(String message) {
@@ -84,6 +118,7 @@ void _showDesktopSnack(
   String? actionLabel,
   VoidCallback? onAction,
   required PelviSnackTone tone,
+  IconData? icon,
 }) {
   final messenger = ScaffoldMessenger.of(context);
   messenger.clearSnackBars();
@@ -94,17 +129,17 @@ void _showDesktopSnack(
   final side = math.max(24.0, (media.size.width - barMaxWidth) / 2);
 
   late final Color iconBg;
-  late final IconData icon;
+  late final IconData resolvedIcon;
   switch (tone) {
     case PelviSnackTone.success:
       iconBg = const Color(0xFF1B9E4B);
-      icon = Icons.sync;
+      resolvedIcon = icon ?? Icons.sync;
     case PelviSnackTone.error:
       iconBg = PelviColors.danger;
-      icon = Icons.error_outline;
+      resolvedIcon = icon ?? Icons.error_outline;
     case PelviSnackTone.warning:
       iconBg = PelviColors.warning;
-      icon = Icons.warning_amber_rounded;
+      resolvedIcon = icon ?? Icons.warning_amber_rounded;
   }
 
   messenger.showSnackBar(
@@ -134,7 +169,7 @@ void _showDesktopSnack(
                 onAction();
               },
         onDismiss: messenger.hideCurrentSnackBar,
-        icon: icon,
+        icon: resolvedIcon,
         iconBg: iconBg,
       ),
     ),

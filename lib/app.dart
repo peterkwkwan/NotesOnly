@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'data/apricot_link_snack.dart';
 import 'data/auth.dart';
 import 'data/database.dart';
 import 'data/database_provider.dart';
@@ -68,6 +69,17 @@ class _PelviAppState extends State<PelviApp> with WidgetsBindingObserver {
     captureJoinTokenFromUri();
     _gate = _loadGate();
     widget.syncEngine.start();
+    apricotSnackPresenter = (snack) {
+      final ctx = _navigatorKey.currentContext;
+      if (ctx == null) return;
+      showPelviSnackBar(
+        ctx,
+        snack.message,
+        detail: snack.detail,
+        tone: snack.success ? PelviSnackTone.success : PelviSnackTone.error,
+        icon: snack.success ? Icons.check : Icons.close,
+      );
+    };
     final gcal = widget.googleCalendarSync;
     if (gcal != null) {
       gcal.onSoftError = _onCalendarSoftError;
@@ -125,6 +137,8 @@ class _PelviAppState extends State<PelviApp> with WidgetsBindingObserver {
   @override
   void dispose() {
     _authSub?.cancel();
+    apricotSnackPresenter = null;
+    stopApricotLinkSnacks();
     WidgetsBinding.instance.removeObserver(this);
     widget.syncEngine.stop();
     widget.googleCalendarSync?.stop();

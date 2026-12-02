@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/appointment_overlap.dart';
+import '../../data/apricot_link_snack.dart';
 import '../../data/auth.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
@@ -430,8 +431,10 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     );
     if (ok != true || !mounted) return;
     setState(() => _saving = true);
+    final db = AppDatabaseProvider.of(context);
     try {
-      await AppDatabaseProvider.of(context).deleteAppointment(existing.id);
+      await db.deleteAppointment(existing.id);
+      watchApricotAfterSave(db, existing.id);
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
@@ -465,12 +468,13 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
           notes: _notesCtrl.text,
           visitReason: _visitReasonCtrl.text,
         );
+        watchApricotAfterSave(db, widget.existing!.id);
         if (!mounted) return;
         Navigator.of(context).pop();
         return;
       }
 
-      await db.insertAppointment(
+      final id = await db.insertAppointment(
         clientId: clientId,
         startsAt: _startsAt,
         endsAt: _endsAt,
@@ -481,6 +485,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
             ? _practitionerUid
             : null,
       );
+      watchApricotAfterSave(db, id);
       if (!mounted) return;
       Navigator.of(context).pop();
     } on AppointmentConflictException catch (e) {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../data/appointment_overlap.dart';
+import '../../data/apricot_link_snack.dart';
 import '../../data/auth.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
@@ -188,8 +189,9 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
     if (ok != true || !mounted) return;
     setState(() => _saving = true);
     try {
-      await AppDatabaseProvider.of(context)
-          .deleteAppointment(widget.appointment.id);
+      final db = AppDatabaseProvider.of(context);
+      await db.deleteAppointment(widget.appointment.id);
+      watchApricotAfterSave(db, widget.appointment.id);
       if (!mounted) return;
       Navigator.of(context).pop();
     } catch (e) {
@@ -217,6 +219,7 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
         notes: _notesCtrl.text,
         visitReason: _visitReasonCtrl.text,
       );
+      watchApricotAfterSave(db, widget.appointment.id);
       if (!mounted) return;
       Navigator.of(context).pop();
     } on AppointmentConflictException catch (e) {

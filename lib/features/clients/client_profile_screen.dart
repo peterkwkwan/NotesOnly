@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../data/apricot_link_snack.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../theme/theme.dart';
@@ -122,6 +123,7 @@ class _ClientProfileScreenState extends State<ClientProfileScreen> {
     try {
       for (final id in ids) {
         await db.deleteAppointment(id);
+        watchApricotAfterSave(db, id);
       }
     } on StateError catch (e) {
       if (!mounted) return;
