@@ -31,7 +31,7 @@ TimeOfDay addMinutesToTimeOfDay(TimeOfDay start, int minutes) {
   return TimeOfDay(hour: (total ~/ 60) % 24, minute: total % 60);
 }
 
-/// Create or edit an appointment: date/time + client (+ status).
+/// Create or edit an appointment: date/time + client.
 class AppointmentFormScreen extends StatefulWidget {
   const AppointmentFormScreen({
     super.key,
@@ -69,7 +69,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
   late TimeOfDay _time;
   int _durationMins = 60;
   int _baselineDurationMins = 60;
-  AppointmentStatus _status = AppointmentStatus.scheduled;
   int? _clientId;
   bool _saving = false;
   bool? _hasNote;
@@ -94,7 +93,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
         hour: existing.startsAt.hour,
         minute: existing.startsAt.minute,
       );
-      _status = existing.status;
       _clientId = existing.clientId;
       _notesCtrl.text = existing.notes ?? '';
       _visitReasonCtrl.text = existing.visitReason ?? '';
@@ -158,7 +156,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     final reason = _visitReasonCtrl.text.trim();
     final existingReason = (e.visitReason ?? '').trim();
     return _clientId != e.clientId ||
-        _status != e.status ||
         notes != existingNotes ||
         reason != existingReason ||
         _durationMins != _baselineDurationMins ||
@@ -338,23 +335,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     );
   }
 
-  Future<void> _pickStatus() async {
-    final status = await showPelviPickerSheet<AppointmentStatus>(
-      context: context,
-      title: 'Status',
-      selected: _status,
-      options: [
-        for (final s in AppointmentStatus.values)
-          PelviPickerOption(
-            value: s,
-            label: appointmentStatusLabel(s),
-            labelColor: appointmentStatusColor(s),
-          ),
-      ],
-    );
-    if (status != null) setState(() => _status = status);
-  }
-
   Future<void> _pickDuration() async {
     final picked = await showPelviPickerSheet<int>(
       context: context,
@@ -463,7 +443,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
           id: widget.existing!.id,
           startsAt: _startsAt,
           endsAt: _editEndsAt(widget.existing!),
-          status: _status,
           clientId: clientId,
           notes: _notesCtrl.text,
           visitReason: _visitReasonCtrl.text,
@@ -478,7 +457,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
         clientId: clientId,
         startsAt: _startsAt,
         endsAt: _endsAt,
-        status: _status,
         notes: _notesCtrl.text,
         visitReason: _visitReasonCtrl.text,
         practitionerUid: _canAssignPractitioner && _practitionerUid.isNotEmpty
@@ -511,7 +489,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     required VoidCallback? onTap,
     String? errorText,
     IconData trailing = Icons.chevron_right,
-    Color? valueColor,
   }) {
     final text = Theme.of(context).textTheme;
     return InkWell(
@@ -526,7 +503,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
           style: text.bodyLarge?.copyWith(
             color: value.isEmpty
                 ? PelviColors.of(context).inkMuted
-                : (valueColor ?? PelviColors.of(context).ink),
+                : PelviColors.of(context).ink,
           ),
         ),
       ),
@@ -668,15 +645,6 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
                 onTap: _bookable.isEmpty ? null : _pickPractitioner,
               ),
             ],
-            const SizedBox(height: PelviSpace.md),
-            Text('STATUS', style: text.labelMedium),
-            const SizedBox(height: PelviSpace.xs),
-            _fieldTap(
-              value: appointmentStatusLabel(_status),
-              hint: '',
-              onTap: _editing && !_canMutate ? null : _pickStatus,
-              valueColor: appointmentStatusColor(_status),
-            ),
             const SizedBox(height: PelviSpace.md),
             Text('VISIT REASON', style: text.labelMedium),
             const SizedBox(height: PelviSpace.xs),

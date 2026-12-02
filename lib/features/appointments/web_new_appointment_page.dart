@@ -47,7 +47,6 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
   late DateTime _day;
   late TimeOfDay _time;
   int _durationMins = 60;
-  AppointmentStatus _status = AppointmentStatus.scheduled;
   int? _clientId;
   bool _saving = false;
   String? _clientError;
@@ -203,23 +202,6 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
     }
   }
 
-  Future<void> _pickStatus() async {
-    final status = await showPelviPickerSheet<AppointmentStatus>(
-      context: context,
-      title: 'Status',
-      selected: _status,
-      options: [
-        for (final s in AppointmentStatus.values)
-          PelviPickerOption(
-            value: s,
-            label: appointmentStatusLabel(s),
-            labelColor: appointmentStatusColor(s),
-          ),
-      ],
-    );
-    if (status != null) setState(() => _status = status);
-  }
-
   Future<void> _save() async {
     final clientId = _clientId;
     if (clientId == null) {
@@ -233,7 +215,6 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
         clientId: clientId,
         startsAt: _startsAt,
         endsAt: _endsAt,
-        status: _status,
         visitReason: _visitReasonCtrl.text,
         practitionerUid: _canAssignPractitioner && _practitionerUid.isNotEmpty
             ? _practitionerUid
@@ -404,14 +385,6 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('STATUS'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: appointmentStatusLabel(_status),
-                    valueColor: appointmentStatusColor(_status, c),
-                    onTap: _pickStatus,
-                  ),
                   if (_canAssignPractitioner) ...[
                     const SizedBox(height: 20),
                     const _FieldLabel('PRACTITIONER'),
@@ -498,13 +471,11 @@ class _FieldBox extends StatelessWidget {
   const _FieldBox({
     required this.value,
     this.muted = false,
-    this.valueColor,
     this.onTap,
   });
 
   final String value;
   final bool muted;
-  final Color? valueColor;
   final VoidCallback? onTap;
 
   @override
@@ -530,7 +501,7 @@ class _FieldBox extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               height: 1.5,
-              color: muted ? c.inkMuted : (valueColor ?? c.ink),
+              color: muted ? c.inkMuted : c.ink,
             ),
           ),
         ),

@@ -7,7 +7,6 @@ import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../data/org.dart';
 import '../../theme/theme.dart';
-import '../../widgets/picker_sheet.dart';
 import '../../widgets/show_snack.dart';
 import '../clients/client_format.dart';
 import '../notes/note_format.dart';
@@ -35,7 +34,6 @@ class WebEditAppointmentPage extends StatefulWidget {
 class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
   late DateTime _day;
   late TimeOfDay _time;
-  late AppointmentStatus _status;
   final _notesCtrl = TextEditingController();
   final _visitReasonCtrl = TextEditingController();
   bool _saving = false;
@@ -56,7 +54,6 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
       hour: existing.startsAt.hour,
       minute: existing.startsAt.minute,
     );
-    _status = existing.status;
     _notesCtrl.text = existing.notes ?? '';
     _visitReasonCtrl.text = existing.visitReason ?? '';
     _clientName = widget.clientName;
@@ -137,23 +134,6 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
     if (picked != null) setState(() => _time = picked);
   }
 
-  Future<void> _pickStatus() async {
-    final status = await showPelviPickerSheet<AppointmentStatus>(
-      context: context,
-      title: 'Status',
-      selected: _status,
-      options: [
-        for (final s in AppointmentStatus.values)
-          PelviPickerOption(
-            value: s,
-            label: appointmentStatusLabel(s),
-            labelColor: appointmentStatusColor(s),
-          ),
-      ],
-    );
-    if (status != null) setState(() => _status = status);
-  }
-
   Future<void> _openSoap() async {
     await openNoteForAppointment(
       context,
@@ -215,7 +195,6 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
       await db.updateAppointment(
         id: widget.appointment.id,
         startsAt: _startsAt,
-        status: _status,
         notes: _notesCtrl.text,
         visitReason: _visitReasonCtrl.text,
       );
@@ -309,14 +288,6 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
                       DateTime(0, 1, 1, _time.hour, _time.minute),
                     ),
                     onTap: _canMutate ? _pickTime : null,
-                  ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('STATUS'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: appointmentStatusLabel(_status),
-                    valueColor: appointmentStatusColor(_status, c),
-                    onTap: _canMutate ? _pickStatus : null,
                   ),
                   const SizedBox(height: 20),
                   const _FieldLabel('VISIT REASON'),
@@ -481,13 +452,11 @@ class _FieldBox extends StatelessWidget {
   const _FieldBox({
     required this.value,
     this.muted = false,
-    this.valueColor,
     this.onTap,
   });
 
   final String value;
   final bool muted;
-  final Color? valueColor;
   final VoidCallback? onTap;
 
   @override
@@ -513,7 +482,7 @@ class _FieldBox extends StatelessWidget {
             style: TextStyle(
               fontSize: 13,
               height: 1.5,
-              color: muted ? c.inkMuted : (valueColor ?? c.ink),
+              color: muted ? c.inkMuted : c.ink,
             ),
           ),
         ),

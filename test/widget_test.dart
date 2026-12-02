@@ -1230,6 +1230,7 @@ void main() {
     expect(find.byIcon(Icons.event_repeat), findsOneWidget);
     expect(find.text('DURATION'), findsOneWidget);
     expect(find.text('60 min'), findsOneWidget);
+    expect(find.text('STATUS'), findsNothing);
     expect(find.text('Delete appointment'), findsOneWidget);
     expect(find.text('Save changes'), findsNothing);
     expect(find.byIcon(Icons.more_horiz), findsNothing);

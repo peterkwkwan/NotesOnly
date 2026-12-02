@@ -156,7 +156,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   final _notesCtrl = TextEditingController();
   final _visitReasonCtrl = TextEditingController();
   bool _saving = false;
-  AppointmentStatus _status = AppointmentStatus.scheduled;
   bool? _hasNote;
   ({Appointment appointment, Client client})? _reassign;
   String? _reassignUid;
@@ -520,7 +519,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _reassignUid = null;
       _createPractitionerUid = _selfUid;
       _hasNote = null;
-      _status = AppointmentStatus.scheduled;
       _selected = _dateOnly(d);
       _starts = s;
       _ends = addMinutesToTimeOfDay(s, _durationMins);
@@ -551,7 +549,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _durationMins = AppDatabase.snapAppointmentDuration(
         span > 0 ? span : defaultMins,
       );
-      _status = row.appointment.status;
       _notesCtrl.text = row.appointment.notes ?? '';
       _visitReasonCtrl.text = row.appointment.visitReason ?? '';
       _hasNote = null;
@@ -576,23 +573,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _notesCtrl.clear();
       _visitReasonCtrl.clear();
     });
-  }
-
-  Future<void> _pickStatus() async {
-    final status = await showPelviPickerSheet<AppointmentStatus>(
-      context: context,
-      title: 'Status',
-      selected: _status,
-      options: [
-        for (final s in AppointmentStatus.values)
-          PelviPickerOption(
-            value: s,
-            label: appointmentStatusLabel(s),
-            labelColor: appointmentStatusColor(s),
-          ),
-      ],
-    );
-    if (status != null) setState(() => _status = status);
   }
 
   Future<void> _openSoapForReassign() async {
@@ -643,7 +623,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _clientId = row.client.id;
       _createPractitionerUid =
           appt.practitionerUid.isNotEmpty ? appt.practitionerUid : _selfUid;
-      _status = AppointmentStatus.scheduled;
       _notesCtrl.clear();
       _visitReasonCtrl.clear();
       if (_view == _CalView.week) _anchor = _sundayOf(_selected);
@@ -699,7 +678,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         id: row.appointment.id,
         startsAt: startsAt,
         endsAt: endsAt,
-        status: _status,
         notes: _notesCtrl.text,
         visitReason: _visitReasonCtrl.text,
         practitionerUid: pracChanged ? uid : null,
@@ -908,7 +886,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         clientId: clientId,
         startsAt: startsAt,
         endsAt: endsAt,
-        status: _status,
         notes: _notesCtrl.text,
         visitReason: _visitReasonCtrl.text,
         practitionerUid: uid.isEmpty ? null : uid,
@@ -920,7 +897,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         _clientId = null;
         _notesCtrl.clear();
         _visitReasonCtrl.clear();
-        _status = AppointmentStatus.scheduled;
         _createPractitionerUid = _selfUid;
       });
     } on AppointmentConflictException catch (e) {
@@ -1143,7 +1119,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       starts: _starts,
                                                       ends: _ends,
                                                       clientId: _clientId,
-                                                      status: _status,
                                                       notesCtrl: _notesCtrl,
                                                       visitReasonCtrl:
                                                           _visitReasonCtrl,
@@ -1234,8 +1209,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       },
                                                       onPickDuration:
                                                           _pickDuration,
-                                                      onPickStatus:
-                                                          _pickStatus,
                                                       onSave: () => _save(
                                                         db,
                                                         defaultMins,
@@ -1252,7 +1225,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       day: _selected,
                                                       starts: _starts,
                                                       ends: _ends,
-                                                      status: _status,
                                                       notesCtrl: _notesCtrl,
                                                       visitReasonCtrl:
                                                           _visitReasonCtrl,
@@ -1327,8 +1299,6 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       },
                                                       onPickDuration:
                                                           _pickDuration,
-                                                      onPickStatus:
-                                                          _pickStatus,
                                                       onSoap:
                                                           _openSoapForReassign,
                                                       onBookAgain: () =>
@@ -1912,7 +1882,7 @@ class _PillButton extends StatelessWidget {
   }
 }
 
-/// Panel setState (status, client, saving) must not rebuild the hour grid.
+/// Panel setState (client, saving) must not rebuild the hour grid.
 class _StableGrid extends StatefulWidget {
   const _StableGrid({required this.version, required this.builder});
 
@@ -2772,7 +2742,6 @@ class _NewAppointmentPanel extends StatelessWidget {
     required this.starts,
     required this.ends,
     required this.clientId,
-    required this.status,
     required this.notesCtrl,
     required this.visitReasonCtrl,
     required this.members,
@@ -2790,7 +2759,6 @@ class _NewAppointmentPanel extends StatelessWidget {
     required this.onPickStarts,
     required this.onPickEnds,
     required this.onPickDuration,
-    required this.onPickStatus,
     required this.onSave,
   });
 
@@ -2798,7 +2766,6 @@ class _NewAppointmentPanel extends StatelessWidget {
   final TimeOfDay starts;
   final TimeOfDay ends;
   final int? clientId;
-  final AppointmentStatus status;
   final TextEditingController notesCtrl;
   final TextEditingController visitReasonCtrl;
   final List<OrgMember> members;
@@ -2816,7 +2783,6 @@ class _NewAppointmentPanel extends StatelessWidget {
   final VoidCallback onPickStarts;
   final VoidCallback onPickEnds;
   final VoidCallback onPickDuration;
-  final VoidCallback onPickStatus;
   final VoidCallback onSave;
 
   List<OrgMember> get _bookable => [
@@ -2958,14 +2924,6 @@ class _NewAppointmentPanel extends StatelessWidget {
                 onTap: onPickDuration,
               ),
               const SizedBox(height: 16),
-              const _FieldLabel('Status'),
-              const SizedBox(height: 7),
-              _FieldBox(
-                value: appointmentStatusLabel(status),
-                valueColor: appointmentStatusColor(status),
-                onTap: onPickStatus,
-              ),
-              const SizedBox(height: 16),
               const _FieldLabel('Practitioner'),
               const SizedBox(height: 7),
               _FieldBox(
@@ -3099,7 +3057,6 @@ class _ReassignPanel extends StatelessWidget {
     required this.day,
     required this.starts,
     required this.ends,
-    required this.status,
     required this.notesCtrl,
     required this.visitReasonCtrl,
     required this.hasNote,
@@ -3114,7 +3071,6 @@ class _ReassignPanel extends StatelessWidget {
     required this.onPickStarts,
     required this.onPickEnds,
     required this.onPickDuration,
-    required this.onPickStatus,
     required this.onSoap,
     required this.onBookAgain,
     required this.onSave,
@@ -3127,7 +3083,6 @@ class _ReassignPanel extends StatelessWidget {
   final DateTime day;
   final TimeOfDay starts;
   final TimeOfDay ends;
-  final AppointmentStatus status;
   final TextEditingController notesCtrl;
   final TextEditingController visitReasonCtrl;
   final bool? hasNote;
@@ -3142,7 +3097,6 @@ class _ReassignPanel extends StatelessWidget {
   final VoidCallback onPickStarts;
   final VoidCallback onPickEnds;
   final VoidCallback onPickDuration;
-  final VoidCallback onPickStatus;
   final VoidCallback onSoap;
   final VoidCallback onBookAgain;
   final VoidCallback onSave;
@@ -3178,8 +3132,7 @@ class _ReassignPanel extends StatelessWidget {
       appt.endsAt,
       defaultMins,
     );
-    final fieldsDirty = status != appt.status ||
-        !_sameDay(day, appt.startsAt) ||
+    final fieldsDirty = !_sameDay(day, appt.startsAt) ||
         starts.hour != appt.startsAt.hour ||
         starts.minute != appt.startsAt.minute ||
         ends.hour != oldEnd.hour ||
@@ -3232,14 +3185,6 @@ class _ReassignPanel extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           Divider(height: 1, color: c.border),
-          const SizedBox(height: 16),
-          const _FieldLabel('Status'),
-          const SizedBox(height: 7),
-          _FieldBox(
-            value: appointmentStatusLabel(status),
-            valueColor: appointmentStatusColor(status),
-            onTap: canMutate ? onPickStatus : null,
-          ),
           const SizedBox(height: 16),
           const _FieldLabel('Date'),
           const SizedBox(height: 7),
@@ -3519,13 +3464,11 @@ class _FieldBox extends StatelessWidget {
   const _FieldBox({
     required this.value,
     this.muted = false,
-    this.valueColor,
     this.onTap,
   });
 
   final String value;
   final bool muted;
-  final Color? valueColor;
   final VoidCallback? onTap;
 
   @override
@@ -3549,7 +3492,7 @@ class _FieldBox extends StatelessWidget {
             value,
             style: TextStyle(
               fontSize: 13,
-              color: muted ? c.inkMuted : (valueColor ?? c.ink),
+              color: muted ? c.inkMuted : c.ink,
             ),
           ),
         ),
