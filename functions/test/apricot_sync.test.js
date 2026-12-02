@@ -292,7 +292,6 @@ describe('syncAppointmentWrite', () => {
             bookingEndTime: '2026-12-01T08:45:00.000Z',
             practitioner: { id: PHYSICIAN },
             bookingType: { id: BOOKING_TYPE },
-            visitReasons: [{ id: PHYSIO }],
             clinic: { id: CLINIC },
             clinicPatient: {
               firstName: 'PETER KWAN',
@@ -354,7 +353,7 @@ describe('syncAppointmentWrite', () => {
     });
     assert.equal(created.action, 'create');
     assert.equal(creates(calls)[0].body.remarkByDoctor, ' Knee pain ');
-    assert.deepEqual(creates(calls)[0].body.visitReasons, [{ id: PHYSIO }]);
+    assert.equal(Object.prototype.hasOwnProperty.call(creates(calls)[0].body, 'visitReasons'), false);
 
     const stored = {
       id: BOOKING_ID,
@@ -390,7 +389,7 @@ describe('syncAppointmentWrite', () => {
         json: { ...stored, remarkByDoctor: undefined },
         assert(call) {
           assert.equal(Object.prototype.hasOwnProperty.call(call.body, 'remarkByDoctor'), false);
-          assert.deepEqual(call.body.visitReasons, [{ id: PHYSIO }]);
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body, 'visitReasons'), false);
         },
       },
     ]);
@@ -399,6 +398,79 @@ describe('syncAppointmentWrite', () => {
       after: appointment({ notes: '   ' }),
     });
     assert.equal(cleared.action, 'update');
+  });
+
+  it('maps only Physio-MSK and Physio-WH onto visitReasons', async () => {
+    const msk = '6af6e25d2c386d0009c57d76';
+    const wh = '6af6e266cde16b0009ed4963';
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const created = await run(db, fetchImpl, {
+      after: appointment({ visitReason: 'Physio-MSK' }),
+    });
+    assert.equal(created.action, 'create');
+    assert.deepEqual(creates(calls)[0].body.visitReasons, [{ id: msk }]);
+
+    const stored = {
+      id: BOOKING_ID,
+      code: BOOKING_CODE,
+      bookingTime: '2026-12-01T08:00:00.000Z',
+      bookingEndTime: '2026-12-01T08:45:00.000Z',
+      interval: 45,
+      visitReasons: [{ id: msk }],
+      clinic: { id: CLINIC },
+      clinicPatient: { id: PATIENT_ID },
+      bookingType: { id: BOOKING_TYPE },
+      practitioner: { id: PHYSICIAN },
+      type: 1,
+    };
+    const updateDb = memoryDb({
+      [LINK]: {
+        bookingId: BOOKING_ID,
+        bookingCode: BOOKING_CODE,
+        booking: stored,
+        removed: false,
+        error: null,
+      },
+    });
+    const updateFetch = scriptedFetch([
+      loginStep(),
+      { url: `bookingId=${BOOKING_ID}`, json: [] },
+      {
+        url: 'recurApplyType=0',
+        method: 'PUT',
+        json: stored,
+        assert(call) {
+          assert.deepEqual(call.body.visitReasons, [{ id: wh }]);
+        },
+      },
+    ]);
+    const moved = await run(updateDb, updateFetch.fetchImpl, {
+      before: appointment({ visitReason: 'Physio-MSK' }),
+      after: appointment({ visitReason: 'Physio-WH' }),
+    });
+    assert.equal(moved.action, 'update');
+
+    const customDb = memoryDb({ [CLIENT]: clientDoc() });
+    const customFetch = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const custom = await run(customDb, customFetch.fetchImpl, {
+      after: appointment({ visitReason: 'Follow up' }),
+    });
+    assert.equal(custom.action, 'create');
+    assert.equal(
+      Object.prototype.hasOwnProperty.call(creates(customFetch.calls)[0].body, 'visitReasons'),
+      false,
+    );
   });
 
   it('does not guess when several patients match', async () => {
@@ -528,6 +600,7 @@ describe('syncAppointmentWrite', () => {
       bookingEndTime: '2026-12-01T08:45:00.000Z',
       clinic: { id: CLINIC },
     };
+    delete updated.visitReasons;
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
       {
@@ -552,7 +625,7 @@ describe('syncAppointmentWrite', () => {
           assert.deepEqual(call.body.clinicPatient, { id: stored.cpid });
           assert.deepEqual(call.body.practitioner, { id: PHYSICIAN });
           assert.deepEqual(call.body.bookingType, { id: BOOKING_TYPE });
-          assert.deepEqual(call.body.visitReasons, [{ id: ROS }]);
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body, 'visitReasons'), false);
           assert.deepEqual(call.body.recur, stored.recur);
         },
       },

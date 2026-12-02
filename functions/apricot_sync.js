@@ -15,7 +15,10 @@ const ORIGIN = 'https://apricotvita.com';
 const CLINIC_ID = '647f0bc1251b76000940892f';
 const PRACTITIONER_ID = '6ae5432917568b0009efa9f4';
 const BOOKING_TYPE_ID = '6ae7e9fa233dad000926ed9f';
-const VISIT_REASON_ID = '6ae7eae570047c0009d4f005';
+const VISIT_REASON_BY_LABEL = {
+  'Physio-MSK': '6af6e25d2c386d0009c57d76',
+  'Physio-WH': '6af6e266cde16b0009ed4963',
+};
 const CREATE_URL = `${ORIGIN}/services/aepsmsope/api/booking-details`;
 const UPDATE_URL = `${ORIGIN}/services/aepsmsope/api/booking-details?recurApplyType=0`;
 const REMOVE_URL = `${ORIGIN}/services/aepsmsope/api/booking-details/remove?recurApplyType=0`;
@@ -118,6 +121,23 @@ function applyRemark(body, appt) {
   if (text) body.remarkByDoctor = text;
   else delete body.remarkByDoctor;
   return body;
+}
+
+function visitReasonsFor(appt) {
+  const label = appt && appt.visitReason != null ? String(appt.visitReason).trim() : '';
+  const id = VISIT_REASON_BY_LABEL[label];
+  return id ? [{ id }] : null;
+}
+
+function applyVisitReason(body, appt) {
+  const reasons = visitReasonsFor(appt);
+  if (reasons) body.visitReasons = reasons;
+  else delete body.visitReasons;
+  return body;
+}
+
+function applyAppointmentFields(body, appt) {
+  return applyRemark(applyVisitReason(body, appt), appt);
 }
 
 function reshapeBooking(booking, slot) {
@@ -350,7 +370,6 @@ function bookingBody(slot, clinicPatient) {
     bookingEndTime: slot.endIso,
     practitioner: { id: PRACTITIONER_ID },
     bookingType: { id: BOOKING_TYPE_ID },
-    visitReasons: [{ id: VISIT_REASON_ID }],
     clinic: { id: CLINIC_ID },
     clinicPatient,
     interval: slot.interval,
@@ -483,7 +502,7 @@ async function updateBooking(ctx, link, slot) {
   await checkClash(ctx, slot, link.bookingId);
   const res = await call(ctx, UPDATE_URL, {
     method: 'PUT',
-    body: applyRemark(reshapeBooking(link.booking, slot), ctx.appt),
+    body: applyAppointmentFields(reshapeBooking(link.booking, slot), ctx.appt),
   });
   if (res.status !== 200) throw new SyncStop(`Apricot update returned HTTP ${res.status}`);
   await saveLink(ctx, res.json);
@@ -504,7 +523,7 @@ async function createBooking(ctx, appt) {
         phoneNum: patient.phone,
         privateSetting: { clinics: [], isPrivate: false },
       });
-  const res = await call(ctx, CREATE_URL, { method: 'POST', body: applyRemark(body, appt) });
+  const res = await call(ctx, CREATE_URL, { method: 'POST', body: applyAppointmentFields(body, appt) });
   if (res.status !== 200) throw new SyncStop(`Apricot create returned HTTP ${res.status}`);
   await saveLink(ctx, res.json);
   return { action: 'create' };
@@ -552,7 +571,13 @@ function healthy(link, slot, appt) {
   const end = Date.parse(link.booking.bookingEndTime);
   if (start !== Date.parse(slot.startIso) || end !== Date.parse(slot.endIso)) return false;
   const stored = link.booking.remarkByDoctor == null ? '' : String(link.booking.remarkByDoctor);
-  return stored === remarkText(appt);
+  if (stored !== remarkText(appt)) return false;
+  const want = visitReasonsFor(appt);
+  const got = Array.isArray(link.booking.visitReasons)
+    ? link.booking.visitReasons.map((row) => row && row.id).filter(Boolean)
+    : [];
+  if (!want) return got.length === 0;
+  return got.length === 1 && got[0] === want[0].id;
 }
 
 async function syncAppointmentWrite(args) {
