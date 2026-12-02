@@ -228,4 +228,31 @@ void main() {
       isEmpty,
     );
   });
+
+  test('missing currency defaults to HKD and a new code keeps amounts', () {
+    expect(parseVisitReasonCatalog(null).currency, 'HKD');
+    expect(visitReasonCurrencyChoices, contains('HKD'));
+    expect(visitReasonCurrencyChoices.length, greaterThanOrEqualTo(10));
+    final priced = parseVisitReasonCatalog(
+      encodeVisitReasonCatalog(
+        VisitReasonCatalog(
+          currency: 'usd',
+          reasons: amberVisitReasonSeed().reasons,
+        ),
+      ),
+    );
+    expect(priced.currency, 'USD');
+    expect(
+      resolveVisitReasonPrice(priced, reason: 'Physio-MSK', minutes: 60),
+      1900,
+    );
+    expect(
+      resolveVisitReasonPrice(priced, reason: 'Physio-WH', minutes: 120),
+      3500,
+    );
+    expect(
+      resolveVisitReasonPrice(priced, reason: 'Physio-MSK', minutes: 90),
+      isNull,
+    );
+  });
 }

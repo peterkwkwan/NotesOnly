@@ -62,7 +62,7 @@ class _VisitReasonFieldState extends State<VisitReasonField> {
   }
 }
 
-/// Clinic suggestions plus the resolved HKD amount. The amount is not saved.
+/// Clinic suggestions plus the resolved amount. The amount is not saved.
 class VisitReasonInput extends StatelessWidget {
   const VisitReasonInput({
     super.key,

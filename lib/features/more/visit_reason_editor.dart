@@ -150,6 +150,7 @@ class _VisitReasonEditorState extends State<VisitReasonEditor> {
           _ReasonCard(
             draft: _drafts[i],
             bookable: _bookable,
+            currency: widget.initial.currency,
             onRemove: () => _remove(i),
           ),
           const SizedBox(height: 12),
@@ -168,11 +169,13 @@ class _ReasonCard extends StatelessWidget {
   const _ReasonCard({
     required this.draft,
     required this.bookable,
+    required this.currency,
     required this.onRemove,
   });
 
   final _ReasonDraft draft;
   final List<OrgMember> bookable;
+  final String currency;
   final VoidCallback onRemove;
 
   @override
@@ -212,7 +215,7 @@ class _ReasonCard extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 6),
-            _AmountWrap(fields: draft.prices),
+            _AmountWrap(fields: draft.prices, currency: currency),
             if (bookable.isNotEmpty) ...[
               const SizedBox(height: 12),
               Text(
@@ -234,6 +237,7 @@ class _ReasonCard extends StatelessWidget {
                   fields:
                       draft.overrides[member.uid] ??
                       const <int, TextEditingController>{},
+                  currency: currency,
                 ),
               ],
             ],
@@ -245,9 +249,10 @@ class _ReasonCard extends StatelessWidget {
 }
 
 class _AmountWrap extends StatelessWidget {
-  const _AmountWrap({required this.fields});
+  const _AmountWrap({required this.fields, required this.currency});
 
   final Map<int, TextEditingController> fields;
+  final String currency;
 
   @override
   Widget build(BuildContext context) {
@@ -258,7 +263,7 @@ class _AmountWrap extends StatelessWidget {
         for (final minutes in AppDatabase.appointmentDurationChoices)
           if (fields[minutes] != null)
             SizedBox(
-              width: 96,
+              width: 184,
               child: TextField(
                 controller: fields[minutes],
                 keyboardType: TextInputType.number,
@@ -266,7 +271,7 @@ class _AmountWrap extends StatelessWidget {
                 decoration: InputDecoration(
                   labelText: '$minutes min',
                   isDense: true,
-                  suffixText: 'HKD',
+                  suffixText: currency,
                 ),
               ),
             ),

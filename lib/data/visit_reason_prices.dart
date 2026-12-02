@@ -5,6 +5,49 @@ import 'database.dart';
 /// Amber Health. Seed this org only, and only when the settings key is absent.
 const amberHealthOrgId = '3zQ3VVBA2ZssRYltwpwR';
 
+/// Codes offered under Practice settings → General. Amounts are not converted.
+const visitReasonCurrencyChoices = <String>[
+  'USD',
+  'EUR',
+  'GBP',
+  'JPY',
+  'CNY',
+  'HKD',
+  'SGD',
+  'AUD',
+  'CAD',
+  'CHF',
+  'INR',
+  'KRW',
+  'TWD',
+  'THB',
+  'MYR',
+];
+
+const visitReasonCurrencyNames = <String, String>{
+  'USD': 'US dollar',
+  'EUR': 'Euro',
+  'GBP': 'British pound',
+  'JPY': 'Japanese yen',
+  'CNY': 'Chinese yuan',
+  'HKD': 'Hong Kong dollar',
+  'SGD': 'Singapore dollar',
+  'AUD': 'Australian dollar',
+  'CAD': 'Canadian dollar',
+  'CHF': 'Swiss franc',
+  'INR': 'Indian rupee',
+  'KRW': 'South Korean won',
+  'TWD': 'New Taiwan dollar',
+  'THB': 'Thai baht',
+  'MYR': 'Malaysian ringgit',
+};
+
+String visitReasonCurrencyLabel(String code) {
+  final name = visitReasonCurrencyNames[code];
+  if (name == null || name.isEmpty) return code;
+  return '$code · $name';
+}
+
 /// One clinic visit reason. [prices] and each override map omit lengths with no amount.
 class VisitReasonTemplate {
   const VisitReasonTemplate({
@@ -17,10 +60,10 @@ class VisitReasonTemplate {
   final String id;
   final String name;
 
-  /// Minutes -> whole HKD.
+  /// Minutes -> whole units of the catalog currency.
   final Map<int, int> prices;
 
-  /// Practitioner uid -> minutes -> whole HKD. A cell replaces [prices].
+  /// Practitioner uid -> minutes -> whole units. A cell replaces [prices].
   final Map<String, Map<int, int>> overrides;
 }
 
@@ -97,7 +140,7 @@ VisitReasonCatalog parseVisitReasonCatalog(String? raw) {
     final decoded = jsonDecode(trimmed);
     if (decoded is! Map) return const VisitReasonCatalog();
     final currencyRaw = (decoded['currency'] as String?)?.trim() ?? '';
-    final currency = currencyRaw.isEmpty ? 'HKD' : currencyRaw;
+    final currency = currencyRaw.isEmpty ? 'HKD' : currencyRaw.toUpperCase();
     final list = decoded['reasons'];
     if (list is! List) return VisitReasonCatalog(currency: currency);
     final reasons = <VisitReasonTemplate>[];
@@ -123,9 +166,8 @@ VisitReasonCatalog parseVisitReasonCatalog(String? raw) {
 }
 
 String encodeVisitReasonCatalog(VisitReasonCatalog catalog) {
-  final currency = catalog.currency.trim().isEmpty
-      ? 'HKD'
-      : catalog.currency.trim();
+  final trimmed = catalog.currency.trim().toUpperCase();
+  final currency = trimmed.isEmpty ? 'HKD' : trimmed;
   return jsonEncode({
     'currency': currency,
     'reasons': [for (final row in catalog.reasons) _reasonJson(row)],

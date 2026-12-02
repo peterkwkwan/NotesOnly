@@ -171,6 +171,33 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     showPelviSnackBar(context, 'Practice settings saved');
   }
 
+  void _setCurrency(String code) {
+    if (code == _reasonsDraft.currency) return;
+    setState(() {
+      _reasonsDraft = VisitReasonCatalog(
+        currency: code,
+        reasons: _reasonsDraft.reasons,
+      );
+      _reasonsTouched = true;
+      _dirty = true;
+    });
+  }
+
+  List<DesktopSettingsDropdownItem<String>> _currencyItems() {
+    final selected = _reasonsDraft.currency;
+    final codes = <String>[
+      if (!visitReasonCurrencyChoices.contains(selected)) selected,
+      ...visitReasonCurrencyChoices,
+    ];
+    return [
+      for (final code in codes)
+        DesktopSettingsDropdownItem(
+          value: code,
+          label: visitReasonCurrencyLabel(code),
+        ),
+    ];
+  }
+
   void _goSection(_SettingsSection section) {
     setState(() => _section = section);
   }
@@ -178,7 +205,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
   Widget _sectionBody(PelviPalette c, String clinicLabel) {
     return switch (_section) {
       _SettingsSection.preferences => _Panel(
-          title: 'Clinic name',
+          title: 'General',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -195,10 +222,21 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
               DesktopSettingsRow(
                 label: 'Clinic name',
                 helper: 'Shown in the sidebar for everyone in this clinic.',
-                showDivider: false,
                 control: DesktopSettingsTextControl(
                   controller: _clinicName,
                   width: 260,
+                ),
+              ),
+              DesktopSettingsRow(
+                label: 'Currency',
+                helper:
+                    'Label on visit prices. Changing it does not change the amounts.',
+                showDivider: false,
+                control: DesktopSettingsDropdown<String>(
+                  value: _reasonsDraft.currency,
+                  width: 260,
+                  items: _currencyItems(),
+                  onChanged: _setCurrency,
                 ),
               ),
             ],
@@ -479,7 +517,7 @@ class _Subnav extends StatelessWidget {
         item(_SettingsSection.visitReasons, 'Visit reasons'),
         item(_SettingsSection.recall, 'Recall management'),
         item(_SettingsSection.data, 'Data & backup'),
-        item(_SettingsSection.preferences, 'Clinic name'),
+        item(_SettingsSection.preferences, 'General'),
       ],
     );
   }
