@@ -408,15 +408,31 @@ function nameTokens(value) {
     .filter(Boolean);
 }
 
-// Several phone hits: both NotesOnly names must occur in the row's name fields.
+// "Nicholas (Nick)" → given name Nicholas, alternate Nick. The nickname is not required.
+function clientGivenNames(value) {
+  const alternates = [];
+  const plain = String(value || '').replace(/\(([^)]*)\)/g, (_, inner) => {
+    const tokens = nameTokens(inner);
+    if (tokens.length) alternates.push(tokens);
+    return ' ';
+  });
+  return { given: nameTokens(plain), alternates };
+}
+
+function hasAll(tokens, list) {
+  return list.length > 0 && list.every((token) => tokens.has(token));
+}
+
+// Several phone hits: last name, plus the given name or one parenthetical alternate.
 function phoneHitMatchesName(row, client) {
-  const first = nameTokens(client && client.firstName);
+  const first = clientGivenNames(client && client.firstName);
   const last = nameTokens(client && client.lastName);
-  if (!first.length || !last.length || !row) return false;
+  if ((!first.given.length && !first.alternates.length) || !last.length || !row) return false;
   const tokens = new Set(
     [row.firstName, row.lastName, row.fullName, row.chiFullName].flatMap(nameTokens),
   );
-  return first.every((token) => tokens.has(token)) && last.every((token) => tokens.has(token));
+  if (!hasAll(tokens, last)) return false;
+  return hasAll(tokens, first.given) || first.alternates.some((alt) => hasAll(tokens, alt));
 }
 
 async function resolvePatient(ctx, client) {

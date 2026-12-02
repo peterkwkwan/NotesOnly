@@ -565,6 +565,31 @@ describe('syncAppointmentWrite', () => {
     assert.equal(calls.filter((call) => call.url.includes('clinic-patients')).length, 1);
   });
 
+  it('keeps Nicholas Wu when the same phone also returns Natalie Rebecca Wu', async () => {
+    const db = memoryDb({
+      [CLIENT]: clientDoc({
+        firstName: 'Nicholas (Nick)',
+        lastName: 'Wu',
+        phone: '+85251939020',
+      }),
+    });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      {
+        url: 'keyword=51939020',
+        json: [
+          { id: 'natalie', firstName: 'Natalie Rebecca', lastName: 'Wu', fullName: 'WU, NATALIE REBECCA' },
+          { id: PATIENT_ID, firstName: 'Nicholas', lastName: 'Wu', fullName: 'WU, NICHOLAS' },
+        ],
+      },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'create');
+    assert.deepEqual(creates(calls)[0].body.clinicPatient, { id: PATIENT_ID });
+  });
+
   it('still fails when more than one phone hit matches the name', async () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([
