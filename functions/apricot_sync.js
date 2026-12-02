@@ -618,10 +618,33 @@ async function syncAppointmentWrite(args) {
   }
 }
 
+function apricotContext(args) {
+  const username = args.username != null ? args.username : process.env.APRICOT_USERNAME || '';
+  const password = args.password != null ? args.password : process.env.APRICOT_PASSWORD || '';
+  return {
+    db: args.db,
+    fetch: args.fetch || globalThis.fetch,
+    now: args.now || Date.now,
+    username,
+    password,
+    session: null,
+    forceLogin: false,
+  };
+}
+
 module.exports = {
   PRACTITIONER_EMAIL,
+  PRACTITIONER_ID,
+  CLINIC_ID,
+  ORIGIN,
   syncAppointmentWrite,
   reshapeBooking,
   nationalPhone,
   resetForTests,
+  apricotContext,
+  call,
+  publicMessage,
+  targetUidFor,
+  matches,
+  SyncStop,
 };

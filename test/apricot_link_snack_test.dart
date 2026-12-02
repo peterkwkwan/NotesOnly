@@ -164,6 +164,39 @@ void main() {
     await events.close();
   });
 
+  test('soap link snacks use the stored lookup text and a green check', () {
+    const miss = 'Sync job for SOAP note failed - booking lookup returned no note';
+    const many =
+        'Sync job for SOAP note failed - booking lookup returned more than one note';
+    expect(
+      apricotSnackFor(null, const ApricotLinkSnap(error: miss))!.message,
+      miss,
+    );
+    expect(
+      apricotSnackFor(null, const ApricotLinkSnap(error: many))!.success,
+      isFalse,
+    );
+    final synced = apricotSnackFor(
+      null,
+      const ApricotLinkSnap(
+        noteId: '6b102c3be7d15d0009745231',
+        noteCode: 'CN-20261202-00056',
+        hasNote: true,
+      ),
+    );
+    expect(synced!.message, 'SOAP note synced to Apricot');
+    expect(synced.detail, 'CN-20261202-00056');
+    expect(synced.success, isTrue);
+
+    final failed = apricotSnackFor(
+      null,
+      const ApricotLinkSnap(error: 'Apricot savePack returned HTTP 500'),
+    );
+    expect(failed!.message, 'Apricot sync failed');
+    expect(failed.detail, 'Apricot savePack returned HTTP 500');
+    expect(failed.success, isFalse);
+  });
+
   testWidgets('mobile apricot snack shows a green check', (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
     addTearDown(() => tester.binding.setSurfaceSize(null));

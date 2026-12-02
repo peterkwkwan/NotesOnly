@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import '../../data/apricot_link_snack.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../theme/theme.dart';
@@ -262,6 +263,7 @@ class _NoteEditorScreenState extends State<NoteEditorScreen> {
     });
     switch (result) {
       case PublishNoteResult.published:
+        watchApricotAfterNotePublish(db, note.id);
         showPelviSnackBar(context, 'Published.');
       case PublishNoteResult.noop:
         showPelviSnackBar(context, 'Already published — no changes.');

@@ -24,6 +24,7 @@ const {
 const gcal = require('./gcal_oauth');
 const clientSummary = require('./client_summary');
 const apricot = require('./apricot_sync');
+const apricotSoap = require('./apricot_soap');
 
 initializeApp();
 const db = getFirestore();
@@ -561,5 +562,41 @@ exports.syncApricotAppointment = onDocumentWritten(
       return;
     }
     console.info('syncApricotAppointment', orgId, appointmentId, result.action);
+  },
+);
+
+exports.syncApricotNote = onDocumentWritten(
+  {
+    document: 'orgs/{orgId}/notes/{noteId}',
+    secrets: [apricotUsername, apricotPassword],
+    region: 'us-central1',
+  },
+  async (event) => {
+    injectApricotSecrets();
+    const change = event.data;
+    if (!change) return;
+    const orgId = event.params.orgId;
+    const noteId = event.params.noteId;
+    const result = await apricotSoap.syncNoteWrite({
+      db,
+      auth: getAuth(),
+      orgId,
+      noteId,
+      before: change.before && change.before.exists ? change.before.data() : null,
+      after: change.after && change.after.exists ? change.after.data() : null,
+    });
+    if (
+      !result ||
+      result.action === 'skip' ||
+      result.action === 'unchanged' ||
+      result.action === 'busy'
+    ) {
+      return;
+    }
+    if (result.action === 'error') {
+      console.error('syncApricotNote', orgId, noteId, result.message);
+      return;
+    }
+    console.info('syncApricotNote', orgId, noteId, result.action);
   },
 );

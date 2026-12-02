@@ -13,6 +13,9 @@ class ApricotLinkSnap {
     this.error,
     this.updatedAt = '',
     this.creating = false,
+    this.noteId = '',
+    this.noteCode = '',
+    this.hasNote = false,
   });
 
   final String bookingId;
@@ -21,6 +24,9 @@ class ApricotLinkSnap {
   final String? error;
   final String updatedAt;
   final bool creating;
+  final String noteId;
+  final String noteCode;
+  final bool hasNote;
 
   static ApricotLinkSnap fromMap(Map<String, dynamic>? data) {
     String text(dynamic value) => value == null ? '' : value.toString();
@@ -32,6 +38,9 @@ class ApricotLinkSnap {
       error: error == null ? null : text(error),
       updatedAt: text(data?['updatedAt']),
       creating: data?['creating'] == true,
+      noteId: text(data?['noteId']),
+      noteCode: text(data?['noteCode']),
+      hasNote: data?['hasNote'] == true,
     );
   }
 }
@@ -65,6 +74,9 @@ ApricotSnack? apricotSnackFor(ApricotLinkSnap? before, ApricotLinkSnap? next) {
 
   final previousError = _blankToNull(before?.error);
   if (error != null && error != previousError) {
+    if (error.startsWith('Sync job for SOAP note failed')) {
+      return ApricotSnack(message: error, success: false);
+    }
     if (error.contains('not guessing')) {
       return const ApricotSnack(
         message: 'More than one Apricot patient matched',
@@ -76,6 +88,24 @@ ApricotSnack? apricotSnackFor(ApricotLinkSnap? before, ApricotLinkSnap? next) {
       detail: error,
       success: false,
     );
+  }
+
+  if (next.noteId.isNotEmpty && error == null && next.hasNote) {
+    final previousNote = before?.noteId ?? '';
+    if (previousNote.isEmpty || previousNote != next.noteId) {
+      final code = next.noteCode.trim();
+      return ApricotSnack(
+        message: 'SOAP note synced to Apricot',
+        detail: code.isEmpty ? null : code,
+        success: true,
+      );
+    }
+    if (next.updatedAt.isNotEmpty && next.updatedAt != before!.updatedAt) {
+      return const ApricotSnack(
+        message: 'Apricot SOAP note updated',
+        success: true,
+      );
+    }
   }
 
   if (next.removed && before?.removed != true) {
@@ -109,7 +139,10 @@ bool _same(ApricotLinkSnap? before, ApricotLinkSnap next) {
       before.removed == next.removed &&
       _blankToNull(before.error) == _blankToNull(next.error) &&
       before.updatedAt == next.updatedAt &&
-      before.creating == next.creating;
+      before.creating == next.creating &&
+      before.noteId == next.noteId &&
+      before.noteCode == next.noteCode &&
+      before.hasNote == next.hasNote;
 }
 
 String? _blankToNull(String? value) {
@@ -158,6 +191,11 @@ void watchApricotAfterSave(AppDatabase db, int appointmentId) {
   unawaited(_watch(db, appointmentId));
 }
 
+/// After a note is published, listen for the SOAP sync link write.
+void watchApricotAfterNotePublish(AppDatabase db, int noteId) {
+  unawaited(_watchNote(db, noteId));
+}
+
 Future<void> _watch(AppDatabase db, int appointmentId) async {
   final orgId = (await db.getSetting(AppDatabase.activeOrgIdKey))?.trim() ?? '';
   if (orgId.isEmpty) return;
@@ -181,6 +219,45 @@ Future<void> _watch(AppDatabase db, int appointmentId) async {
   }
 
   final key = '$orgId/$remoteId';
+  final previous = _live.remove(key);
+  previous?.call();
+  final holder = <void Function()?>[null];
+  holder[0] = listenForApricotLinkSnack(
+    baseline: baseline,
+    snapshots: ref.snapshots().map(
+      (snap) => snap.exists ? ApricotLinkSnap.fromMap(snap.data()) : null,
+    ),
+    onSnack: (snack) => apricotSnackPresenter?.call(snack),
+    onFinish: () {
+      if (_live[key] == holder[0]) _live.remove(key);
+    },
+  );
+  _live[key] = holder[0]!;
+}
+
+Future<void> _watchNote(AppDatabase db, int noteId) async {
+  final orgId = (await db.getSetting(AppDatabase.activeOrgIdKey))?.trim() ?? '';
+  if (orgId.isEmpty) return;
+  final note = await db.getNote(noteId);
+  final remoteId = note?.remoteId.trim() ?? '';
+  if (remoteId.isEmpty) return;
+
+  final ref = FirebaseFirestore.instance
+      .collection('orgs')
+      .doc(orgId)
+      .collection('notes')
+      .doc(remoteId)
+      .collection('apricot')
+      .doc('link');
+  ApricotLinkSnap? baseline;
+  try {
+    final snap = await ref.get();
+    baseline = snap.exists ? ApricotLinkSnap.fromMap(snap.data()) : null;
+  } catch (_) {
+    return;
+  }
+
+  final key = 'note:$orgId/$remoteId';
   final previous = _live.remove(key);
   previous?.call();
   final holder = <void Function()?>[null];

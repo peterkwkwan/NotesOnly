@@ -115,6 +115,17 @@ service cloud.firestore {
         allow delete: if false;
       }
 
+      // Written by the SOAP sync function. The app only listens.
+      match /notes/{noteId}/apricot/{docId} {
+        allow read: if isOrgOwner(orgId) || (
+          isOrgPractitioner(orgId) && (
+            resource == null
+            || resource.data.practitionerUid == request.auth.uid
+          )
+        );
+        allow create, update, delete: if false;
+      }
+
       // Same ACL as notes (denormalized practitionerUid). Soft-delete only.
       match /noteRevisions/{id} {
         allow read: if isOrgOwner(orgId) || (

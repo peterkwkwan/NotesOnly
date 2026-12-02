@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:speech_to_text/speech_to_text.dart';
 
+import '../../data/apricot_link_snack.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../theme/theme.dart';
@@ -375,6 +376,7 @@ class _WebSoapNoteWorkspaceState extends State<WebSoapNoteWorkspace> {
     setState(() {});
     switch (result) {
       case PublishNoteResult.published:
+        watchApricotAfterNotePublish(db, note.id);
         showPelviSnackBar(context, 'Published.');
       case PublishNoteResult.noop:
         showPelviSnackBar(context, 'Already published — no changes.');
