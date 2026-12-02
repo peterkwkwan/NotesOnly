@@ -107,6 +107,19 @@ function idOnly(value) {
   return { id: value.id };
 }
 
+function remarkText(appt) {
+  if (!appt || appt.notes == null) return '';
+  const text = String(appt.notes);
+  return text.trim() ? text : '';
+}
+
+function applyRemark(body, appt) {
+  const text = remarkText(appt);
+  if (text) body.remarkByDoctor = text;
+  else delete body.remarkByDoctor;
+  return body;
+}
+
 function reshapeBooking(booking, slot) {
   const body = JSON.parse(JSON.stringify(booking));
   body.bookingTime = slot.startIso;
@@ -470,7 +483,7 @@ async function updateBooking(ctx, link, slot) {
   await checkClash(ctx, slot, link.bookingId);
   const res = await call(ctx, UPDATE_URL, {
     method: 'PUT',
-    body: reshapeBooking(link.booking, slot),
+    body: applyRemark(reshapeBooking(link.booking, slot), ctx.appt),
   });
   if (res.status !== 200) throw new SyncStop(`Apricot update returned HTTP ${res.status}`);
   await saveLink(ctx, res.json);
@@ -491,7 +504,7 @@ async function createBooking(ctx, appt) {
         phoneNum: patient.phone,
         privateSetting: { clinics: [], isPrivate: false },
       });
-  const res = await call(ctx, CREATE_URL, { method: 'POST', body });
+  const res = await call(ctx, CREATE_URL, { method: 'POST', body: applyRemark(body, appt) });
   if (res.status !== 200) throw new SyncStop(`Apricot create returned HTTP ${res.status}`);
   await saveLink(ctx, res.json);
   return { action: 'create' };
@@ -519,6 +532,7 @@ async function cancelBooking(ctx) {
 }
 
 async function upsertBooking(ctx, appt, uid) {
+  ctx.appt = appt;
   ctx.slot = await slotFor(ctx, appt, uid);
   const link = await readLink(ctx);
   if (link && link.bookingId) {
@@ -530,13 +544,15 @@ async function upsertBooking(ctx, appt, uid) {
   return createBooking(ctx, appt);
 }
 
-function healthy(link, slot) {
+function healthy(link, slot, appt) {
   if (!link || !link.bookingId || !link.booking || link.error || link.removed || link.creating) {
     return false;
   }
   const start = Date.parse(link.booking.bookingTime);
   const end = Date.parse(link.booking.bookingEndTime);
-  return start === Date.parse(slot.startIso) && end === Date.parse(slot.endIso);
+  if (start !== Date.parse(slot.startIso) || end !== Date.parse(slot.endIso)) return false;
+  const stored = link.booking.remarkByDoctor == null ? '' : String(link.booking.remarkByDoctor);
+  return stored === remarkText(appt);
 }
 
 async function syncAppointmentWrite(args) {
@@ -566,7 +582,7 @@ async function syncAppointmentWrite(args) {
     if (args.before && matches(args.before, uid) && sameTime(args.before.startsAt, args.after.startsAt) &&
         sameTime(args.before.endsAt, args.after.endsAt)) {
       const link = await readLink(ctx);
-      if (healthy(link, slot)) return { action: 'unchanged' };
+      if (healthy(link, slot, args.after)) return { action: 'unchanged' };
     }
     return await upsertBooking(ctx, args.after, uid);
   } catch (err) {

@@ -338,6 +338,67 @@ describe('syncAppointmentWrite', () => {
     assert.equal(result.action, 'create');
     const post = calls.find((call) => call.method === 'POST' && call.url.endsWith('/booking-details'));
     assert.deepEqual(post.body.clinicPatient, { id: PATIENT_ID });
+    assert.equal(Object.prototype.hasOwnProperty.call(post.body, 'remarkByDoctor'), false);
+  });
+
+  it('sends appointment notes as remarkByDoctor and omits them when empty', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const created = await run(db, fetchImpl, {
+      after: appointment({ notes: ' Knee pain ' }),
+    });
+    assert.equal(created.action, 'create');
+    assert.equal(creates(calls)[0].body.remarkByDoctor, ' Knee pain ');
+    assert.deepEqual(creates(calls)[0].body.visitReasons, [{ id: PHYSIO }]);
+
+    const stored = {
+      id: BOOKING_ID,
+      code: BOOKING_CODE,
+      bookingTime: '2026-12-01T08:00:00.000Z',
+      bookingEndTime: '2026-12-01T08:45:00.000Z',
+      interval: 45,
+      remarkByDoctor: ' Knee pain ',
+      clinic: { id: CLINIC },
+      clinicPatient: { id: PATIENT_ID },
+      visitReasons: [{ id: PHYSIO }],
+      bookingType: { id: BOOKING_TYPE },
+      practitioner: { id: PHYSICIAN },
+      type: 1,
+    };
+    const updateDb = memoryDb({
+      [CLIENT]: clientDoc(),
+      [LINK]: {
+        bookingId: BOOKING_ID,
+        bookingCode: BOOKING_CODE,
+        patientId: PATIENT_ID,
+        booking: stored,
+        removed: false,
+        error: null,
+      },
+    });
+    const updateFetch = scriptedFetch([
+      loginStep(),
+      { url: `bookingId=${BOOKING_ID}`, json: [] },
+      {
+        url: 'recurApplyType=0',
+        method: 'PUT',
+        json: { ...stored, remarkByDoctor: undefined },
+        assert(call) {
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body, 'remarkByDoctor'), false);
+          assert.deepEqual(call.body.visitReasons, [{ id: PHYSIO }]);
+        },
+      },
+    ]);
+    const cleared = await run(updateDb, updateFetch.fetchImpl, {
+      before: appointment({ notes: ' Knee pain ' }),
+      after: appointment({ notes: '   ' }),
+    });
+    assert.equal(cleared.action, 'update');
   });
 
   it('does not guess when several patients match', async () => {
