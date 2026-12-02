@@ -449,7 +449,10 @@ async function resolvePatient(ctx, client) {
       `${res.json.length} clinic patients matched; not guessing and not creating another`,
     );
   }
-  throw new SyncStop('Patient is not in Apricot and we did not create one');
+  if (!phone || !name) {
+    throw new SyncStop('Client needs a name and phone to create an Apricot patient');
+  }
+  return { phone, name };
 }
 
 function patientIdFrom(body) {
@@ -511,10 +514,16 @@ async function createBooking(ctx, appt) {
   if (!claim.ok) return { action: 'busy' };
   const client = await loadClient(ctx, appt.clientId);
   const patient = await resolvePatient(ctx, client);
-  if (!patient.id) throw new SyncStop('Patient is not in Apricot and we did not create one');
   const slot = ctx.slot;
   await checkClash(ctx, slot, '');
-  const body = bookingBody(slot, { id: patient.id });
+  const clinicPatient = patient.id
+    ? { id: patient.id }
+    : {
+        firstName: patient.name,
+        phoneNum: patient.phone,
+        privateSetting: { clinics: [], isPrivate: false },
+      };
+  const body = bookingBody(slot, clinicPatient);
   const res = await call(ctx, CREATE_URL, { method: 'POST', body: applyAppointmentFields(body, appt) });
   if (res.status !== 200) throw new SyncStop(`Apricot create returned HTTP ${res.status}`);
   await saveLink(ctx, res.json);

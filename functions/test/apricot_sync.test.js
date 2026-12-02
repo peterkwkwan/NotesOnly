@@ -260,18 +260,75 @@ describe('syncAppointmentWrite', () => {
     assert.equal(calls.length, 0);
   });
 
-  it('does not create a booking when Apricot has no patient', async () => {
+  it('books a new patient only when the search returns nobody', async () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
+    const msk = '6af6e25d2c386d0009c57d76';
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
       { url: '/clinic-patients?keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      {
+        url: '/api/booking-details',
+        method: 'POST',
+        json: createdBooking(),
+        assert(call) {
+          assert.equal(call.url, 'https://apricotvita.com/services/aepsmsope/api/booking-details');
+          assert.equal(call.headers.Authorization, undefined);
+          assert.match(call.headers.Cookie, /access_token=fixture-access/);
+          assert.deepEqual(call.body, {
+            isRecur: false,
+            recur: { endType: '0', interval: 1, intervalUnit: 'WEEK', occurrence: 4 },
+            bookingTime: '2026-12-01T08:00:00.000Z',
+            bookingEndTime: '2026-12-01T08:45:00.000Z',
+            practitioner: { id: PHYSICIAN },
+            bookingType: { id: BOOKING_TYPE },
+            visitReasons: [{ id: msk }],
+            clinic: { id: CLINIC },
+            clinicPatient: {
+              firstName: 'PETER KWAN',
+              phoneNum: '60174382',
+              privateSetting: { clinics: [], isPrivate: false },
+            },
+            interval: 45,
+            type: 1,
+          });
+        },
+      },
     ]);
-    const result = await run(db, fetchImpl, { after: appointment() });
-    assert.equal(result.action, 'error');
-    assert.equal(result.message, 'Patient is not in Apricot and we did not create one');
-    assert.equal(db.docs.get(LINK).error, result.message);
-    assert.equal(calls.some((call) => call.url.includes('checkClash')), false);
-    assert.equal(creates(calls).length, 0);
+    const result = await run(db, fetchImpl, {
+      after: appointment({ visitReason: 'Physio-MSK' }),
+    });
+    assert.equal(result.action, 'create');
+    const link = db.docs.get(LINK);
+    assert.equal(link.bookingId, BOOKING_ID);
+    assert.equal(link.bookingCode, BOOKING_CODE);
+    assert.equal(link.patientId, PATIENT_ID);
+    assert.equal(link.error, null);
+    assert.equal(creates(calls).length, 1);
+
+    const unnamed = memoryDb({
+      [CLIENT]: clientDoc({ visitReason: undefined }),
+    });
+    const plain = scriptedFetch([
+      loginStep(),
+      { url: 'keyword=60174382', json: [] },
+      { url: '/checkClash/', json: [] },
+      {
+        url: '/api/booking-details',
+        method: 'POST',
+        json: { id: BOOKING_ID, code: BOOKING_CODE },
+        assert(call) {
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body, 'visitReasons'), false);
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body.clinicPatient, 'id'), false);
+        },
+      },
+    ]);
+    const withoutReason = await run(unnamed, plain.fetchImpl, {
+      after: appointment({ visitReason: 'Follow up' }),
+    });
+    assert.equal(withoutReason.action, 'create');
+    assert.equal(unnamed.docs.get(LINK).bookingId, BOOKING_ID);
+    assert.equal(unnamed.docs.get(LINK).patientId, '');
     assertNoSecrets(calls, db);
   });
 
@@ -818,7 +875,7 @@ describe('syncAppointmentWrite', () => {
     ]);
     const result = await run(db, fetchImpl, { after: appointment() });
     assert.equal(result.action, 'error');
-    assert.equal(result.message, 'Patient is not in Apricot and we did not create one');
+    assert.equal(result.message, 'Client needs a name and phone to create an Apricot patient');
     assert.equal(creates(calls).length, 0);
   });
 });
