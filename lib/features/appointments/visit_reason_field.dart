@@ -43,6 +43,7 @@ class _VisitReasonFieldState extends State<VisitReasonField> {
         if (q.isEmpty) return visitReasonPresets;
         return visitReasonPresets.where((p) => p.toLowerCase().contains(q));
       },
+      optionsViewBuilder: _visitReasonOptions,
       fieldViewBuilder: (context, controller, focusNode, onSubmitted) {
         return TextField(
           controller: controller,
@@ -58,7 +59,7 @@ class _VisitReasonFieldState extends State<VisitReasonField> {
 }
 
 /// Same border treatment as the desktop appointment-notes field.
-InputDecoration desktopVisitReasonDecoration(PelviColors c) {
+InputDecoration desktopVisitReasonDecoration(PelviPalette c) {
   return InputDecoration(
     hintText: 'Physio-MSK, Physio-WH, or custom',
     hintStyle: TextStyle(fontSize: 13, color: c.inkMuted),
@@ -80,6 +81,51 @@ InputDecoration desktopVisitReasonDecoration(PelviColors c) {
     disabledBorder: OutlineInputBorder(
       borderRadius: BorderRadius.circular(PelviRadius.sm),
       borderSide: BorderSide(color: c.border),
+    ),
+  );
+}
+
+Widget _visitReasonOptions(
+  BuildContext context,
+  AutocompleteOnSelected<String> onSelected,
+  Iterable<String> options,
+) {
+  final c = PelviColors.of(context);
+  return Align(
+    alignment: Alignment.topLeft,
+    child: Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        side: BorderSide(color: c.border),
+        borderRadius: BorderRadius.circular(PelviRadius.sm),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxHeight: 200),
+        child: ListView.builder(
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          itemCount: options.length,
+          itemBuilder: (context, index) {
+            final option = options.elementAt(index);
+            final highlight =
+                AutocompleteHighlightedOption.of(context) == index;
+            return InkWell(
+              onTap: () => onSelected(option),
+              child: Container(
+                color: highlight ? c.pink50 : c.surface,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Text(
+                  option,
+                  style: TextStyle(fontSize: 13, color: c.ink),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
     ),
   );
 }
