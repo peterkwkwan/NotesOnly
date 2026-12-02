@@ -12,6 +12,7 @@ import '../clients/client_format.dart';
 import '../notes/note_format.dart';
 import '../notes/open_note.dart';
 import '../shell/desktop_chrome.dart';
+import 'visit_reason_field.dart';
 
 /// Desktop full-page edit flow (Figma `Desktop / Edit appointment`).
 class WebEditAppointmentPage extends StatefulWidget {
@@ -35,6 +36,7 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
   late TimeOfDay _time;
   late AppointmentStatus _status;
   final _notesCtrl = TextEditingController();
+  final _visitReasonCtrl = TextEditingController();
   bool _saving = false;
   bool? _hasNote;
   String? _clientName;
@@ -55,6 +57,7 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
     );
     _status = existing.status;
     _notesCtrl.text = existing.notes ?? '';
+    _visitReasonCtrl.text = existing.visitReason ?? '';
     _clientName = widget.clientName;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _loadClientName();
@@ -66,6 +69,7 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
   @override
   void dispose() {
     _notesCtrl.dispose();
+    _visitReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -211,6 +215,7 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
         startsAt: _startsAt,
         status: _status,
         notes: _notesCtrl.text,
+        visitReason: _visitReasonCtrl.text,
       );
       if (!mounted) return;
       Navigator.of(context).pop();
@@ -309,6 +314,15 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
                     value: appointmentStatusLabel(_status),
                     valueColor: appointmentStatusColor(_status, c),
                     onTap: _canMutate ? _pickStatus : null,
+                  ),
+                  const SizedBox(height: 20),
+                  const _FieldLabel('VISIT REASON'),
+                  const SizedBox(height: 6),
+                  VisitReasonField(
+                    controller: _visitReasonCtrl,
+                    enabled: _canMutate,
+                    style: TextStyle(fontSize: 13, color: c.ink),
+                    decoration: desktopVisitReasonDecoration(c),
                   ),
                   const SizedBox(height: 20),
                   const _FieldLabel('APPOINTMENT NOTES'),

@@ -13,6 +13,7 @@ import '../clients/client_format.dart';
 import '../clients/client_profile_screen.dart';
 import '../notes/note_format.dart';
 import '../notes/open_note.dart';
+import 'visit_reason_field.dart';
 
 /// Next whole hour for a new appointment (12:48 → 13:00; on the hour → that hour).
 TimeOfDay nextWholeHour([DateTime? now]) {
@@ -62,6 +63,7 @@ class AppointmentFormScreen extends StatefulWidget {
 class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
   final _formKey = GlobalKey<FormState>();
   final _notesCtrl = TextEditingController();
+  final _visitReasonCtrl = TextEditingController();
   late DateTime _day;
   late TimeOfDay _time;
   int _durationMins = 60;
@@ -94,6 +96,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
       _status = existing.status;
       _clientId = existing.clientId;
       _notesCtrl.text = existing.notes ?? '';
+      _visitReasonCtrl.text = existing.visitReason ?? '';
       final end = existing.endsAt;
       var hasEnd = false;
       if (end != null && end.isAfter(existing.startsAt)) {
@@ -127,6 +130,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     }
     if (_editing) {
       _notesCtrl.addListener(_onNotesChanged);
+      _visitReasonCtrl.addListener(_onNotesChanged);
     }
   }
 
@@ -136,8 +140,12 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
 
   @override
   void dispose() {
-    if (_editing) _notesCtrl.removeListener(_onNotesChanged);
+    if (_editing) {
+      _notesCtrl.removeListener(_onNotesChanged);
+      _visitReasonCtrl.removeListener(_onNotesChanged);
+    }
     _notesCtrl.dispose();
+    _visitReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -146,9 +154,12 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     if (e == null) return true;
     final notes = _notesCtrl.text.trim();
     final existingNotes = (e.notes ?? '').trim();
+    final reason = _visitReasonCtrl.text.trim();
+    final existingReason = (e.visitReason ?? '').trim();
     return _clientId != e.clientId ||
         _status != e.status ||
         notes != existingNotes ||
+        reason != existingReason ||
         _durationMins != _baselineDurationMins ||
         _startsAt.year != e.startsAt.year ||
         _startsAt.month != e.startsAt.month ||
@@ -452,6 +463,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
           status: _status,
           clientId: clientId,
           notes: _notesCtrl.text,
+          visitReason: _visitReasonCtrl.text,
         );
         if (!mounted) return;
         Navigator.of(context).pop();
@@ -464,6 +476,7 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
         endsAt: _endsAt,
         status: _status,
         notes: _notesCtrl.text,
+        visitReason: _visitReasonCtrl.text,
         practitionerUid: _canAssignPractitioner && _practitionerUid.isNotEmpty
             ? _practitionerUid
             : null,
@@ -658,6 +671,16 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
               hint: '',
               onTap: _editing && !_canMutate ? null : _pickStatus,
               valueColor: appointmentStatusColor(_status),
+            ),
+            const SizedBox(height: PelviSpace.md),
+            Text('VISIT REASON', style: text.labelMedium),
+            const SizedBox(height: PelviSpace.xs),
+            VisitReasonField(
+              controller: _visitReasonCtrl,
+              enabled: !_editing || _canMutate,
+              decoration: const InputDecoration(
+                hintText: 'Physio-MSK, Physio-WH, or custom',
+              ),
             ),
             const SizedBox(height: PelviSpace.md),
             Text('APPOINTMENT NOTES', style: text.labelMedium),

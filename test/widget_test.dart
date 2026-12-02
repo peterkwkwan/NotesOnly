@@ -255,6 +255,43 @@ void main() {
     expect(client.syncStatus, RowSyncStatus.pending);
   });
 
+  test('appointment visitReason round-trips and blank clears', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    expect(await db.hasSqliteColumn('appointments', 'visit_reason'), isTrue);
+    final clientId = await db.insertClient(
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+    );
+    final starts = DateTime(2026, 12, 2, 10);
+    final id = await db.insertAppointment(
+      clientId: clientId,
+      startsAt: starts,
+      visitReason: 'Physio-MSK',
+    );
+    expect((await db.getAppointment(id))!.visitReason, 'Physio-MSK');
+
+    await db.updateAppointment(
+      id: id,
+      startsAt: starts,
+      visitReason: '  ',
+    );
+    expect((await db.getAppointment(id))!.visitReason, isNull);
+
+    await db.updateAppointment(
+      id: id,
+      startsAt: starts,
+      visitReason: 'home visit',
+    );
+    await db.updateAppointment(
+      id: id,
+      startsAt: starts.add(const Duration(hours: 1)),
+    );
+    final kept = (await db.getAppointment(id))!;
+    expect(kept.visitReason, 'home visit');
+    expect(kept.startsAt, starts.add(const Duration(hours: 1)));
+  });
+
   test('v5 column adds are idempotent via pragma check', () async {
     final db = AppDatabase(NativeDatabase.memory());
     addTearDown(db.close);
@@ -1205,7 +1242,11 @@ void main() {
     expect(soapY, lessThan(deleteY));
 
     await tester.enterText(
-      find.byType(TextField),
+      find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Enter optional booking details…',
+      ),
       'changed notes',
     );
     await tester.pump();
@@ -1272,7 +1313,14 @@ void main() {
     expect(find.text('45 min'), findsOneWidget);
     expect(find.text('Save changes'), findsNothing);
 
-    await tester.enterText(find.byType(TextField), 'note only');
+    await tester.enterText(
+      find.byWidgetPredicate(
+        (w) =>
+            w is TextField &&
+            w.decoration?.hintText == 'Enter optional booking details…',
+      ),
+      'note only',
+    );
     await tester.pump();
     await tester.tap(find.text('Save changes'));
     await tester.pumpAndSettle();

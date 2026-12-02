@@ -10,6 +10,7 @@ import '../../theme/theme.dart';
 import '../../widgets/picker_sheet.dart';
 import '../../widgets/show_snack.dart';
 import '../appointments/appointment_form_screen.dart';
+import '../appointments/visit_reason_field.dart';
 import '../clients/client_format.dart';
 import '../notes/note_format.dart';
 import '../notes/open_note.dart';
@@ -152,6 +153,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   int _durationMins = 60;
   int? _clientId;
   final _notesCtrl = TextEditingController();
+  final _visitReasonCtrl = TextEditingController();
   bool _saving = false;
   AppointmentStatus _status = AppointmentStatus.scheduled;
   bool? _hasNote;
@@ -269,6 +271,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   @override
   void dispose() {
     _notesCtrl.dispose();
+    _visitReasonCtrl.dispose();
     super.dispose();
   }
 
@@ -522,6 +525,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _ends = addMinutesToTimeOfDay(s, _durationMins);
       _clientId = null;
       _notesCtrl.clear();
+      _visitReasonCtrl.clear();
     });
   }
 
@@ -548,6 +552,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       );
       _status = row.appointment.status;
       _notesCtrl.text = row.appointment.notes ?? '';
+      _visitReasonCtrl.text = row.appointment.visitReason ?? '';
       _hasNote = null;
       if (_view == _CalView.week) _anchor = _sundayOf(_selected);
     });
@@ -568,6 +573,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
       _reassignUid = null;
       _hasNote = null;
       _notesCtrl.clear();
+      _visitReasonCtrl.clear();
     });
   }
 
@@ -638,6 +644,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
           appt.practitionerUid.isNotEmpty ? appt.practitionerUid : _selfUid;
       _status = AppointmentStatus.scheduled;
       _notesCtrl.clear();
+      _visitReasonCtrl.clear();
       if (_view == _CalView.week) _anchor = _sundayOf(_selected);
     });
   }
@@ -693,6 +700,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         endsAt: endsAt,
         status: _status,
         notes: _notesCtrl.text,
+        visitReason: _visitReasonCtrl.text,
         practitionerUid: pracChanged ? uid : null,
       );
       if (!mounted) return;
@@ -702,6 +710,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         _hasNote = null;
         _panelOpen = false;
         _notesCtrl.clear();
+        _visitReasonCtrl.clear();
       });
       showPelviSnackBar(context, 'Appointment saved');
     } on AppointmentConflictException catch (e) {
@@ -897,6 +906,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         endsAt: endsAt,
         status: _status,
         notes: _notesCtrl.text,
+        visitReason: _visitReasonCtrl.text,
         practitionerUid: uid.isEmpty ? null : uid,
       );
       if (!mounted) return;
@@ -904,6 +914,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
         _panelOpen = false;
         _clientId = null;
         _notesCtrl.clear();
+        _visitReasonCtrl.clear();
         _status = AppointmentStatus.scheduled;
         _createPractitionerUid = _selfUid;
       });
@@ -1129,6 +1140,8 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       clientId: _clientId,
                                                       status: _status,
                                                       notesCtrl: _notesCtrl,
+                                                      visitReasonCtrl:
+                                                          _visitReasonCtrl,
                                                       members: _members,
                                                       practitionerUid:
                                                           _createPractitionerUid
@@ -1236,6 +1249,8 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                       ends: _ends,
                                                       status: _status,
                                                       notesCtrl: _notesCtrl,
+                                                      visitReasonCtrl:
+                                                          _visitReasonCtrl,
                                                       hasNote: _hasNote,
                                                       durationMins:
                                                           _durationMins,
@@ -2754,6 +2769,7 @@ class _NewAppointmentPanel extends StatelessWidget {
     required this.clientId,
     required this.status,
     required this.notesCtrl,
+    required this.visitReasonCtrl,
     required this.members,
     required this.practitionerUid,
     required this.practitionerLabel,
@@ -2779,6 +2795,7 @@ class _NewAppointmentPanel extends StatelessWidget {
   final int? clientId;
   final AppointmentStatus status;
   final TextEditingController notesCtrl;
+  final TextEditingController visitReasonCtrl;
   final List<OrgMember> members;
   final String practitionerUid;
   final String practitionerLabel;
@@ -2968,6 +2985,14 @@ class _NewAppointmentPanel extends StatelessWidget {
                       },
               ),
               const SizedBox(height: 16),
+              const _FieldLabel('Visit reason'),
+              const SizedBox(height: 7),
+              VisitReasonField(
+                controller: visitReasonCtrl,
+                style: TextStyle(fontSize: 13, color: c.ink),
+                decoration: desktopVisitReasonDecoration(c),
+              ),
+              const SizedBox(height: 16),
               const _FieldLabel('Appointment notes'),
               const SizedBox(height: 7),
               TextField(
@@ -3069,6 +3094,7 @@ class _ReassignPanel extends StatelessWidget {
     required this.ends,
     required this.status,
     required this.notesCtrl,
+    required this.visitReasonCtrl,
     required this.hasNote,
     required this.durationMins,
     required this.defaultMins,
@@ -3096,6 +3122,7 @@ class _ReassignPanel extends StatelessWidget {
   final TimeOfDay ends;
   final AppointmentStatus status;
   final TextEditingController notesCtrl;
+  final TextEditingController visitReasonCtrl;
   final bool? hasNote;
   final int durationMins;
   final int defaultMins;
@@ -3290,6 +3317,15 @@ class _ReassignPanel extends StatelessWidget {
             ),
           ],
           const SizedBox(height: 16),
+          const _FieldLabel('Visit reason'),
+          const SizedBox(height: 7),
+          VisitReasonField(
+            controller: visitReasonCtrl,
+            enabled: canMutate,
+            style: TextStyle(fontSize: 13, color: c.ink),
+            decoration: desktopVisitReasonDecoration(c),
+          ),
+          const SizedBox(height: 16),
           const _FieldLabel('Appointment notes'),
           const SizedBox(height: 7),
           TextField(
@@ -3323,14 +3359,17 @@ class _ReassignPanel extends StatelessWidget {
           ),
           const SizedBox(height: 16),
           ListenableBuilder(
-            listenable: notesCtrl,
+            listenable: Listenable.merge([notesCtrl, visitReasonCtrl]),
             builder: (context, _) {
               final notesDirty =
                   notesCtrl.text.trim() != (appt.notes ?? '').trim();
+              final reasonDirty = visitReasonCtrl.text.trim() !=
+                  (appt.visitReason ?? '').trim();
               final canSave = canMutate &&
                   !saving &&
                   (fieldsDirty ||
                       notesDirty ||
+                      reasonDirty ||
                       (pracChanged && canReassign && selected != null));
               return FilledButton(
                 onPressed: canSave ? onSave : null,

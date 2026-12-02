@@ -14,6 +14,7 @@ import '../clients/client_format.dart';
 import '../notes/note_format.dart';
 import '../shell/desktop_chrome.dart';
 import 'appointment_form_screen.dart';
+import 'visit_reason_field.dart';
 
 /// Desktop full-page create flow (Figma `Desktop / New appointment`).
 class WebNewAppointmentPage extends StatefulWidget {
@@ -52,8 +53,15 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
   bool _canAssignPractitioner = false;
   String _practitionerUid = '';
   List<OrgMember> _bookable = const [];
+  final _visitReasonCtrl = TextEditingController();
 
   bool get _clientLocked => widget.clientId != null;
+
+  @override
+  void dispose() {
+    _visitReasonCtrl.dispose();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -225,6 +233,7 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
         startsAt: _startsAt,
         endsAt: _endsAt,
         status: _status,
+        visitReason: _visitReasonCtrl.text,
         practitionerUid: _canAssignPractitioner && _practitionerUid.isNotEmpty
             ? _practitionerUid
             : null,
@@ -411,6 +420,14 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                       onTap: _bookable.isEmpty ? null : _pickPractitioner,
                     ),
                   ],
+                  const SizedBox(height: 20),
+                  const _FieldLabel('VISIT REASON'),
+                  const SizedBox(height: 6),
+                  VisitReasonField(
+                    controller: _visitReasonCtrl,
+                    style: TextStyle(fontSize: 13, color: c.ink),
+                    decoration: desktopVisitReasonDecoration(c),
+                  ),
                   const SizedBox(height: 20),
                   FilledButton(
                     onPressed: _saving || (!_clientLocked && _clientId == null)

@@ -1081,6 +1081,17 @@ class $AppointmentsTable extends Appointments
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _visitReasonMeta = const VerificationMeta(
+    'visitReason',
+  );
+  @override
+  late final GeneratedColumn<String> visitReason = GeneratedColumn<String>(
+    'visit_reason',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _createdAtMeta = const VerificationMeta(
     'createdAt',
   );
@@ -1147,6 +1158,7 @@ class $AppointmentsTable extends Appointments
     endsAt,
     status,
     notes,
+    visitReason,
     createdAt,
     updatedAt,
     syncStatus,
@@ -1209,6 +1221,12 @@ class $AppointmentsTable extends Appointments
       context.handle(
         _notesMeta,
         notes.isAcceptableOrUnknown(data['notes']!, _notesMeta),
+      );
+    }
+    if (data.containsKey('visit_reason')) {
+      context.handle(
+        _visitReasonMeta,
+        visitReason.isAcceptableOrUnknown(data['visit_reason']!, _visitReasonMeta),
       );
     }
     if (data.containsKey('created_at')) {
@@ -1281,6 +1299,10 @@ class $AppointmentsTable extends Appointments
         DriftSqlType.string,
         data['${effectivePrefix}notes'],
       ),
+      visitReason: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}visit_reason'],
+      ),
       createdAt: attachedDatabase.typeMapping.read(
         DriftSqlType.dateTime,
         data['${effectivePrefix}created_at'],
@@ -1328,6 +1350,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
   final DateTime? endsAt;
   final AppointmentStatus status;
   final String? notes;
+  final String? visitReason;
   final DateTime createdAt;
   final DateTime updatedAt;
   final RowSyncStatus syncStatus;
@@ -1344,6 +1367,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
     this.endsAt,
     required this.status,
     this.notes,
+    this.visitReason,
     required this.createdAt,
     required this.updatedAt,
     required this.syncStatus,
@@ -1368,6 +1392,9 @@ class Appointment extends DataClass implements Insertable<Appointment> {
     }
     if (!nullToAbsent || notes != null) {
       map['notes'] = Variable<String>(notes);
+    }
+    if (!nullToAbsent || visitReason != null) {
+      map['visit_reason'] = Variable<String>(visitReason);
     }
     map['created_at'] = Variable<DateTime>(createdAt);
     map['updated_at'] = Variable<DateTime>(updatedAt);
@@ -1399,6 +1426,9 @@ class Appointment extends DataClass implements Insertable<Appointment> {
       notes: notes == null && nullToAbsent
           ? const Value.absent()
           : Value(notes),
+      visitReason: visitReason == null && nullToAbsent
+          ? const Value.absent()
+          : Value(visitReason),
       createdAt: Value(createdAt),
       updatedAt: Value(updatedAt),
       syncStatus: Value(syncStatus),
@@ -1427,6 +1457,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
         serializer.fromJson<int>(json['status']),
       ),
       notes: serializer.fromJson<String?>(json['notes']),
+      visitReason: serializer.fromJson<String?>(json['visitReason']),
       createdAt: serializer.fromJson<DateTime>(json['createdAt']),
       updatedAt: serializer.fromJson<DateTime>(json['updatedAt']),
       syncStatus: $AppointmentsTable.$convertersyncStatus.fromJson(
@@ -1450,6 +1481,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
         $AppointmentsTable.$converterstatus.toJson(status),
       ),
       'notes': serializer.toJson<String?>(notes),
+      'visitReason': serializer.toJson<String?>(visitReason),
       'createdAt': serializer.toJson<DateTime>(createdAt),
       'updatedAt': serializer.toJson<DateTime>(updatedAt),
       'syncStatus': serializer.toJson<int>(
@@ -1469,6 +1501,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
     Value<DateTime?> endsAt = const Value.absent(),
     AppointmentStatus? status,
     Value<String?> notes = const Value.absent(),
+    Value<String?> visitReason = const Value.absent(),
     DateTime? createdAt,
     DateTime? updatedAt,
     RowSyncStatus? syncStatus,
@@ -1483,6 +1516,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
     endsAt: endsAt.present ? endsAt.value : this.endsAt,
     status: status ?? this.status,
     notes: notes.present ? notes.value : this.notes,
+    visitReason: visitReason.present ? visitReason.value : this.visitReason,
     createdAt: createdAt ?? this.createdAt,
     updatedAt: updatedAt ?? this.updatedAt,
     syncStatus: syncStatus ?? this.syncStatus,
@@ -1503,6 +1537,9 @@ class Appointment extends DataClass implements Insertable<Appointment> {
       endsAt: data.endsAt.present ? data.endsAt.value : this.endsAt,
       status: data.status.present ? data.status.value : this.status,
       notes: data.notes.present ? data.notes.value : this.notes,
+      visitReason: data.visitReason.present
+          ? data.visitReason.value
+          : this.visitReason,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
       syncStatus: data.syncStatus.present
@@ -1526,6 +1563,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
           ..write('endsAt: $endsAt, ')
           ..write('status: $status, ')
           ..write('notes: $notes, ')
+          ..write('visitReason: $visitReason, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('syncStatus: $syncStatus, ')
@@ -1545,6 +1583,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
     endsAt,
     status,
     notes,
+    visitReason,
     createdAt,
     updatedAt,
     syncStatus,
@@ -1563,6 +1602,7 @@ class Appointment extends DataClass implements Insertable<Appointment> {
           other.endsAt == this.endsAt &&
           other.status == this.status &&
           other.notes == this.notes &&
+          other.visitReason == this.visitReason &&
           other.createdAt == this.createdAt &&
           other.updatedAt == this.updatedAt &&
           other.syncStatus == this.syncStatus &&
@@ -1579,6 +1619,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
   final Value<DateTime?> endsAt;
   final Value<AppointmentStatus> status;
   final Value<String?> notes;
+  final Value<String?> visitReason;
   final Value<DateTime> createdAt;
   final Value<DateTime> updatedAt;
   final Value<RowSyncStatus> syncStatus;
@@ -1593,6 +1634,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
     this.endsAt = const Value.absent(),
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
+    this.visitReason = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
@@ -1608,6 +1650,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
     this.endsAt = const Value.absent(),
     this.status = const Value.absent(),
     this.notes = const Value.absent(),
+    this.visitReason = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.syncStatus = const Value.absent(),
@@ -1624,6 +1667,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
     Expression<DateTime>? endsAt,
     Expression<int>? status,
     Expression<String>? notes,
+    Expression<String>? visitReason,
     Expression<DateTime>? createdAt,
     Expression<DateTime>? updatedAt,
     Expression<int>? syncStatus,
@@ -1639,6 +1683,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
       if (endsAt != null) 'ends_at': endsAt,
       if (status != null) 'status': status,
       if (notes != null) 'notes': notes,
+      if (visitReason != null) 'visit_reason': visitReason,
       if (createdAt != null) 'created_at': createdAt,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (syncStatus != null) 'sync_status': syncStatus,
@@ -1656,6 +1701,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
     Value<DateTime?>? endsAt,
     Value<AppointmentStatus>? status,
     Value<String?>? notes,
+    Value<String?>? visitReason,
     Value<DateTime>? createdAt,
     Value<DateTime>? updatedAt,
     Value<RowSyncStatus>? syncStatus,
@@ -1671,6 +1717,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
       endsAt: endsAt ?? this.endsAt,
       status: status ?? this.status,
       notes: notes ?? this.notes,
+      visitReason: visitReason ?? this.visitReason,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
       syncStatus: syncStatus ?? this.syncStatus,
@@ -1708,6 +1755,9 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
     if (notes.present) {
       map['notes'] = Variable<String>(notes.value);
     }
+    if (visitReason.present) {
+      map['visit_reason'] = Variable<String>(visitReason.value);
+    }
     if (createdAt.present) {
       map['created_at'] = Variable<DateTime>(createdAt.value);
     }
@@ -1739,6 +1789,7 @@ class AppointmentsCompanion extends UpdateCompanion<Appointment> {
           ..write('endsAt: $endsAt, ')
           ..write('status: $status, ')
           ..write('notes: $notes, ')
+          ..write('visitReason: $visitReason, ')
           ..write('createdAt: $createdAt, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('syncStatus: $syncStatus, ')
@@ -5349,6 +5400,7 @@ typedef $$AppointmentsTableCreateCompanionBuilder =
       Value<DateTime?> endsAt,
       Value<AppointmentStatus> status,
       Value<String?> notes,
+      Value<String?> visitReason,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<RowSyncStatus> syncStatus,
@@ -5365,6 +5417,7 @@ typedef $$AppointmentsTableUpdateCompanionBuilder =
       Value<DateTime?> endsAt,
       Value<AppointmentStatus> status,
       Value<String?> notes,
+      Value<String?> visitReason,
       Value<DateTime> createdAt,
       Value<DateTime> updatedAt,
       Value<RowSyncStatus> syncStatus,
@@ -5457,6 +5510,11 @@ class $$AppointmentsTableFilterComposer
 
   ColumnFilters<String> get notes => $composableBuilder(
     column: $table.notes,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get visitReason => $composableBuilder(
+    column: $table.visitReason,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5579,6 +5637,11 @@ class $$AppointmentsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get visitReason => $composableBuilder(
+    column: $table.visitReason,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<DateTime> get createdAt => $composableBuilder(
     column: $table.createdAt,
     builder: (column) => ColumnOrderings(column),
@@ -5659,6 +5722,11 @@ class $$AppointmentsTableAnnotationComposer
 
   GeneratedColumn<String> get notes =>
       $composableBuilder(column: $table.notes, builder: (column) => column);
+
+  GeneratedColumn<String> get visitReason => $composableBuilder(
+    column: $table.visitReason,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<DateTime> get createdAt =>
       $composableBuilder(column: $table.createdAt, builder: (column) => column);
@@ -5765,6 +5833,7 @@ class $$AppointmentsTableTableManager
                 Value<DateTime?> endsAt = const Value.absent(),
                 Value<AppointmentStatus> status = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> visitReason = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<RowSyncStatus> syncStatus = const Value.absent(),
@@ -5779,6 +5848,7 @@ class $$AppointmentsTableTableManager
                 endsAt: endsAt,
                 status: status,
                 notes: notes,
+                visitReason: visitReason,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 syncStatus: syncStatus,
@@ -5795,6 +5865,7 @@ class $$AppointmentsTableTableManager
                 Value<DateTime?> endsAt = const Value.absent(),
                 Value<AppointmentStatus> status = const Value.absent(),
                 Value<String?> notes = const Value.absent(),
+                Value<String?> visitReason = const Value.absent(),
                 Value<DateTime> createdAt = const Value.absent(),
                 Value<DateTime> updatedAt = const Value.absent(),
                 Value<RowSyncStatus> syncStatus = const Value.absent(),
@@ -5809,6 +5880,7 @@ class $$AppointmentsTableTableManager
                 endsAt: endsAt,
                 status: status,
                 notes: notes,
+                visitReason: visitReason,
                 createdAt: createdAt,
                 updatedAt: updatedAt,
                 syncStatus: syncStatus,

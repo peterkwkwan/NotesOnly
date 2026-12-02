@@ -178,6 +178,8 @@ class Appointments extends Table {
   IntColumn get status => intEnum<AppointmentStatus>()
       .withDefault(Constant(AppointmentStatus.scheduled.index))();
   TextColumn get notes => text().nullable()();
+  /// Optional. Presets live in the form; empty stays null.
+  TextColumn get visitReason => text().nullable()();
   DateTimeColumn get createdAt => dateTime().withDefault(currentDateAndTime)();
   DateTimeColumn get updatedAt => dateTime().withDefault(currentDateAndTime)();
   IntColumn get syncStatus => intEnum<RowSyncStatus>()
@@ -300,7 +302,7 @@ class AppDatabase extends _$AppDatabase {
       onAppointmentChanged?.call(id, deleteGoogleEventId: deleteGoogleEventId);
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   /// True if [table] exists (half-applied migrate / never-created templates).
   Future<bool> hasSqliteTable(String table) async {
@@ -475,6 +477,9 @@ class AppDatabase extends _$AppDatabase {
           if (from < 13) {
             await _addColumnIfMissing(m, clients, clients.diagnosisCurrent);
             await _addColumnIfMissing(m, clients, clients.diagnosisPast);
+          }
+          if (from < 14) {
+            await _addColumnIfMissing(m, appointments, appointments.visitReason);
           }
         },
       );
@@ -1689,6 +1694,7 @@ class AppDatabase extends _$AppDatabase {
     DateTime? endsAt,
     AppointmentStatus status = AppointmentStatus.scheduled,
     String? notes,
+    String? visitReason,
     String? practitionerUid,
   }) async {
     final self = NotesAuth.currentUser?.uid ?? '';
@@ -1724,6 +1730,7 @@ class AppDatabase extends _$AppDatabase {
         endsAt: Value(endsAt),
         status: Value(status),
         notes: Value(_blankToNull(notes)),
+        visitReason: Value(_blankToNull(visitReason)),
         syncStatus: const Value(RowSyncStatus.pending),
       ),
     );
@@ -1738,6 +1745,7 @@ class AppDatabase extends _$AppDatabase {
     DateTime? endsAt,
     AppointmentStatus? status,
     String? notes,
+    String? visitReason,
     String? practitionerUid,
     int? clientId,
   }) async {
@@ -1804,6 +1812,9 @@ class AppDatabase extends _$AppDatabase {
         notes: notes == null
             ? const Value.absent()
             : Value(_blankToNull(notes)),
+        visitReason: visitReason == null
+            ? const Value.absent()
+            : Value(_blankToNull(visitReason)),
         clientId: clientChanged ? Value(nextClientId) : const Value.absent(),
         practitionerUid: reassigned ? Value(nextUid) : const Value.absent(),
         // Reassign: clear id so new owner does not patch old owner's event.
