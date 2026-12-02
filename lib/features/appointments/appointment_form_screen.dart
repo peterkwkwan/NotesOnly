@@ -680,12 +680,14 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
             const SizedBox(height: PelviSpace.md),
             Text('VISIT REASON', style: text.labelMedium),
             const SizedBox(height: PelviSpace.xs),
-            VisitReasonField(
+            VisitReasonInput(
               controller: _visitReasonCtrl,
+              minutes: _durationMins,
+              practitionerUid: _editing
+                  ? widget.existing!.practitionerUid
+                  : _practitionerUid,
               enabled: !_editing || _canMutate,
-              decoration: const InputDecoration(
-                hintText: 'Physio-MSK, Physio-WH, or custom',
-              ),
+              decoration: const InputDecoration(hintText: 'Visit reason'),
             ),
             const SizedBox(height: PelviSpace.md),
             Text('APPOINTMENT NOTES', style: text.labelMedium),

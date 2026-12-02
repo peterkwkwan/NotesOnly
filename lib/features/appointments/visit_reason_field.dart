@@ -1,20 +1,23 @@
 import 'package:flutter/material.dart';
 
+import '../../data/database.dart';
+import '../../data/database_provider.dart';
+import '../../data/visit_reason_prices.dart';
 import '../../theme/theme.dart';
 
-const visitReasonPresets = ['Physio-MSK', 'Physio-WH'];
-
-/// Optional visit reason. Pick a preset or type anything else. Empty is allowed.
+/// Optional visit reason. Suggestions come from the clinic list. Empty is allowed.
 class VisitReasonField extends StatefulWidget {
   const VisitReasonField({
     super.key,
     required this.controller,
+    required this.suggestions,
     this.enabled = true,
     this.style,
     this.decoration,
   });
 
   final TextEditingController controller;
+  final List<String> suggestions;
   final bool enabled;
   final TextStyle? style;
   final InputDecoration? decoration;
@@ -39,9 +42,10 @@ class _VisitReasonFieldState extends State<VisitReasonField> {
       focusNode: _focus,
       optionsBuilder: (value) {
         if (!widget.enabled) return const Iterable<String>.empty();
+        final names = widget.suggestions;
         final q = value.text.trim().toLowerCase();
-        if (q.isEmpty) return visitReasonPresets;
-        return visitReasonPresets.where((p) => p.toLowerCase().contains(q));
+        if (q.isEmpty) return names;
+        return names.where((p) => p.toLowerCase().contains(q));
       },
       optionsViewBuilder: _visitReasonOptions,
       fieldViewBuilder: (context, controller, focusNode, onSubmitted) {
@@ -58,10 +62,73 @@ class _VisitReasonFieldState extends State<VisitReasonField> {
   }
 }
 
+/// Clinic suggestions plus the resolved HKD amount. The amount is not saved.
+class VisitReasonInput extends StatelessWidget {
+  const VisitReasonInput({
+    super.key,
+    required this.controller,
+    required this.minutes,
+    required this.practitionerUid,
+    this.enabled = true,
+    this.style,
+    this.decoration,
+  });
+
+  final TextEditingController controller;
+  final int minutes;
+  final String practitionerUid;
+  final bool enabled;
+  final TextStyle? style;
+  final InputDecoration? decoration;
+
+  @override
+  Widget build(BuildContext context) {
+    final db = AppDatabaseProvider.of(context);
+    return StreamBuilder<String?>(
+      stream: db.watchSetting(AppDatabase.visitReasonTemplatesKey),
+      builder: (context, snap) {
+        final catalog = parseVisitReasonCatalog(snap.data);
+        return ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) {
+            final amount = resolveVisitReasonPrice(
+              catalog,
+              reason: controller.text,
+              minutes: minutes,
+              practitionerUid: practitionerUid,
+            );
+            final c = PelviColors.of(context);
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                VisitReasonField(
+                  controller: controller,
+                  suggestions: catalog.names,
+                  enabled: enabled,
+                  style: style,
+                  decoration: decoration,
+                ),
+                if (amount != null)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 6),
+                    child: Text(
+                      '$amount ${catalog.currency}',
+                      style: TextStyle(fontSize: 13, color: c.inkMuted),
+                    ),
+                  ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+}
+
 /// Same border treatment as the desktop appointment-notes field.
 InputDecoration desktopVisitReasonDecoration(PelviPalette c) {
   return InputDecoration(
-    hintText: 'Physio-MSK, Physio-WH, or custom',
+    hintText: 'Visit reason',
     hintStyle: TextStyle(fontSize: 13, color: c.inkMuted),
     filled: true,
     fillColor: c.surface,

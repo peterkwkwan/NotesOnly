@@ -10,6 +10,7 @@ import 'database.dart';
 import 'org.dart';
 import 'org_directory.dart';
 import 'sync.dart';
+import 'visit_reason_prices.dart';
 
 /// Drift-first sync: write local → pending → push; pull after the cursor; LWW.
 class FirestoreSyncEngine implements SyncEngine {
@@ -171,6 +172,12 @@ class FirestoreSyncEngine implements SyncEngine {
     await _pushAll(orgId, user);
     final catchUpClients = await _resetClientsCursorOnce();
     await _pullAll(orgId, user);
+    final roleRaw = await db.getSetting(AppDatabase.activeOrgRolesKey);
+    final seeded = await seedAmberVisitReasonsIfAbsent(
+      db,
+      canWrite: canManagePracticeSettings(parseOrgRoles(roleRaw)),
+    );
+    if (seeded) await _pushSettings(orgId, await _roleNames());
     // Live appointments after catch-up so Calendar/Today (and Drift watchers) update.
     await _ensureAppointmentsListen(orgId, user);
     // Full pull may bring a per-uid name written on another device.

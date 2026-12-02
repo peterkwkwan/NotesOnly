@@ -504,6 +504,8 @@ class AppDatabase extends _$AppDatabase {
   static const allowedAppointmentMinutes = <int>[45, 60, 90];
   /// Per-appointment duration choices on New/Edit booking forms.
   static const appointmentDurationChoices = <int>[30, 45, 60, 90, 120];
+  /// Clinic visit-reason names and HKD amounts. Owner/admin edit.
+  static const visitReasonTemplatesKey = 'visit_reason_templates';
   static const clinicHoursStartKey = 'clinic_hours_start';
   static const clinicHoursEndKey = 'clinic_hours_end';
   static const defaultClinicHoursStart = '09:00';

@@ -425,8 +425,10 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                   const SizedBox(height: 20),
                   const _FieldLabel('VISIT REASON'),
                   const SizedBox(height: 6),
-                  VisitReasonField(
+                  VisitReasonInput(
                     controller: _visitReasonCtrl,
+                    minutes: _durationMins,
+                    practitionerUid: _practitionerUid,
                     style: TextStyle(fontSize: 13, color: c.ink),
                     decoration: desktopVisitReasonDecoration(c),
                   ),

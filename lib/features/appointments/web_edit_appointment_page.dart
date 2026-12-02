@@ -321,11 +321,26 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
                   const SizedBox(height: 20),
                   const _FieldLabel('VISIT REASON'),
                   const SizedBox(height: 6),
-                  VisitReasonField(
-                    controller: _visitReasonCtrl,
-                    enabled: _canMutate,
-                    style: TextStyle(fontSize: 13, color: c.ink),
-                    decoration: desktopVisitReasonDecoration(c),
+                  StreamBuilder<int>(
+                    stream: db.watchDefaultAppointmentMinutes(),
+                    builder: (context, snap) {
+                      final end = appointmentEffectiveEnd(
+                        widget.appointment.startsAt,
+                        widget.appointment.endsAt,
+                        snap.data ?? 60,
+                      );
+                      final minutes = AppDatabase.snapAppointmentDuration(
+                        end.difference(widget.appointment.startsAt).inMinutes,
+                      );
+                      return VisitReasonInput(
+                        controller: _visitReasonCtrl,
+                        minutes: minutes,
+                        practitionerUid: widget.appointment.practitionerUid,
+                        enabled: _canMutate,
+                        style: TextStyle(fontSize: 13, color: c.ink),
+                        decoration: desktopVisitReasonDecoration(c),
+                      );
+                    },
                   ),
                   const SizedBox(height: 20),
                   const _FieldLabel('APPOINTMENT NOTES'),

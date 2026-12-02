@@ -2992,8 +2992,10 @@ class _NewAppointmentPanel extends StatelessWidget {
               const SizedBox(height: 16),
               const _FieldLabel('Visit reason'),
               const SizedBox(height: 7),
-              VisitReasonField(
+              VisitReasonInput(
                 controller: visitReasonCtrl,
+                minutes: durationMins,
+                practitionerUid: practitionerUid,
                 style: TextStyle(fontSize: 13, color: c.ink),
                 decoration: desktopVisitReasonDecoration(c),
               ),
@@ -3324,8 +3326,10 @@ class _ReassignPanel extends StatelessWidget {
           const SizedBox(height: 16),
           const _FieldLabel('Visit reason'),
           const SizedBox(height: 7),
-          VisitReasonField(
+          VisitReasonInput(
             controller: visitReasonCtrl,
+            minutes: durationMins,
+            practitionerUid: practitionerUid,
             enabled: canMutate,
             style: TextStyle(fontSize: 13, color: c.ink),
             decoration: desktopVisitReasonDecoration(c),

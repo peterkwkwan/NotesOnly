@@ -155,9 +155,15 @@ service cloud.firestore {
         allow delete: if false;
       }
 
-      // shortcut: any member can write org settings, upgrade with role-gated editors
+      // Visit-reason prices are owner/admin only. Other settings stay any member:
+      // practitioners write their own duration and display name from Account settings.
       match /settings/{id} {
-        allow read, create, update: if isActiveMember(orgId);
+        allow read: if isActiveMember(orgId);
+        allow create, update: if isActiveMember(orgId) && (
+          id != 'visit_reason_templates'
+          || isOrgOwner(orgId)
+          || isOrgAdmin(orgId)
+        );
         allow delete: if false;
       }
     }

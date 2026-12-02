@@ -10,11 +10,13 @@ import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../data/online.dart';
 import '../../data/sync.dart';
+import '../../data/visit_reason_prices.dart';
 import '../../theme/theme.dart';
 import '../../widgets/desktop_settings_controls.dart';
 import '../../widgets/show_snack.dart';
 import '../shell/desktop_chrome.dart';
 import 'practice_members_panel.dart';
+import 'visit_reason_editor.dart';
 
 /// Figma `NotesOnly · Practice settings` — Owner/Admin clinic settings.
 class WebPracticeSettings extends StatefulWidget {
@@ -26,6 +28,7 @@ class WebPracticeSettings extends StatefulWidget {
 
 enum _SettingsSection {
   members,
+  visitReasons,
   recall,
   data,
   preferences,
@@ -46,6 +49,10 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
   String _snapClinicName = '';
   int _snapRecallDays = 30;
   bool _snapRecallNotifs = true;
+  VisitReasonCatalog _snapReasons = const VisitReasonCatalog();
+  VisitReasonCatalog _reasonsDraft = const VisitReasonCatalog();
+  int _reasonsRevision = 0;
+  bool _reasonsTouched = false;
 
   @override
   void initState() {
@@ -82,13 +89,21 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     final name = (await db.getClinicName()) ?? '';
     final recall = await db.getRecallDays();
     final notifs = await db.getRecallNotificationsEnabled();
+    final reasons = parseVisitReasonCatalog(
+      await db.getSetting(AppDatabase.visitReasonTemplatesKey),
+    );
     if (!mounted) return;
     setState(() {
       _snapClinicName = name;
       _snapRecallDays = recall < 0 ? 30 : recall;
       _snapRecallNotifs = notifs;
+      if (!_reasonsTouched) {
+        _snapReasons = reasons;
+        _reasonsDraft = reasons;
+        _reasonsRevision++;
+        _dirty = false;
+      }
       _applySnapshot();
-      _dirty = false;
     });
   }
 
@@ -103,6 +118,9 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
   void _discard() {
     setState(() {
       _applySnapshot();
+      _reasonsDraft = _snapReasons;
+      _reasonsTouched = false;
+      _reasonsRevision++;
       _dirty = false;
     });
   }
@@ -119,16 +137,34 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
       showPelviSnackBar(context, 'Recall window must be a number of days');
       return;
     }
+    if (_reasonsTouched) {
+      final err = visitReasonCatalogError(_reasonsDraft);
+      if (err != null) {
+        showPelviSnackBar(context, err);
+        return;
+      }
+    }
 
     await db.setClinicName(name);
     await db.setRecallDays(recall);
     await db.setRecallNotificationsEnabled(_recallNotifs);
+    if (_reasonsTouched) {
+      await setVisitReasonTemplates(db, _reasonsDraft);
+    }
 
     if (!mounted) return;
     setState(() {
       _snapClinicName = name;
       _snapRecallDays = recall;
       _snapRecallNotifs = _recallNotifs;
+      if (_reasonsTouched) {
+        _snapReasons = parseVisitReasonCatalog(
+          encodeVisitReasonCatalog(_reasonsDraft),
+        );
+        _reasonsDraft = _snapReasons;
+        _reasonsTouched = false;
+        _reasonsRevision++;
+      }
       _applySnapshot();
       _dirty = false;
     });
@@ -171,6 +207,18 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
       _SettingsSection.members => const _Panel(
           title: 'Members',
           child: PracticeMembersPanel(),
+        ),
+      _SettingsSection.visitReasons => _Panel(
+          title: 'Visit reasons',
+          child: VisitReasonEditor(
+            key: ValueKey(_reasonsRevision),
+            initial: _reasonsDraft,
+            onChanged: (catalog) {
+              _reasonsDraft = catalog;
+              _reasonsTouched = true;
+              if (!_dirty) setState(() => _dirty = true);
+            },
+          ),
         ),
       _SettingsSection.recall => _Panel(
           title: 'Recall management',
@@ -428,6 +476,7 @@ class _Subnav extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         item(_SettingsSection.members, 'Members'),
+        item(_SettingsSection.visitReasons, 'Visit reasons'),
         item(_SettingsSection.recall, 'Recall management'),
         item(_SettingsSection.data, 'Data & backup'),
         item(_SettingsSection.preferences, 'Clinic name'),

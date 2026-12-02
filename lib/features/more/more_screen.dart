@@ -11,11 +11,13 @@ import '../../data/backup.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../data/online.dart';
+import '../../data/org.dart';
 import '../../data/sync.dart';
 import '../../theme/theme.dart';
 import '../../widgets/picker_sheet.dart';
 import '../../widgets/show_snack.dart';
 import '../org/org_access_screen.dart';
+import 'visit_reason_editor.dart';
 
 const _recallDayChoices = <int>[14, 21, 30, 45, 60, 90];
 
@@ -321,6 +323,30 @@ class MoreScreen extends StatelessWidget {
                     subtitle:
                         '${tz.replaceAll('_', ' ')} · label only (device clock)',
                     onTap: () => _editTimezone(context),
+                  );
+                },
+              ),
+              StreamBuilder<String?>(
+                stream: db.watchSetting(AppDatabase.activeOrgRolesKey),
+                builder: (context, snap) {
+                  if (!canManagePracticeSettings(parseOrgRoles(snap.data))) {
+                    return const SizedBox.shrink();
+                  }
+                  return Column(
+                    children: [
+                      const Divider(height: 1),
+                      _TappableRow(
+                        title: 'Visit reasons',
+                        subtitle: 'Names and prices for this clinic',
+                        onTap: () {
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder: (_) => const VisitReasonSettingsPage(),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
                   );
                 },
               ),
