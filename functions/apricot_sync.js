@@ -368,6 +368,25 @@ async function loadClient(ctx, clientId) {
   return snap.data();
 }
 
+function nameTokens(value) {
+  return String(value || '')
+    .trim()
+    .toLowerCase()
+    .split(/[^a-z0-9\u3400-\u9fff]+/)
+    .filter(Boolean);
+}
+
+// Several phone hits: both NotesOnly names must occur in the row's name fields.
+function phoneHitMatchesName(row, client) {
+  const first = nameTokens(client && client.firstName);
+  const last = nameTokens(client && client.lastName);
+  if (!first.length || !last.length || !row) return false;
+  const tokens = new Set(
+    [row.firstName, row.lastName, row.fullName, row.chiFullName].flatMap(nameTokens),
+  );
+  return first.every((token) => tokens.has(token)) && last.every((token) => tokens.has(token));
+}
+
 async function resolvePatient(ctx, client) {
   const phone = nationalPhone(client.phone);
   const name = clientName(client);
@@ -380,15 +399,23 @@ async function resolvePatient(ctx, client) {
       `Apricot patient search returned HTTP ${res.status == null ? 0 : res.status}`,
     );
   }
-  if (res.json.length > 1) {
-    throw new SyncStop(
-      `${res.json.length} clinic patients matched; not guessing and not creating another`,
-    );
-  }
   if (res.json.length === 1) {
     const id = res.json[0] && res.json[0].id;
     if (!id) throw new SyncStop('Apricot patient match had no id');
     return { id };
+  }
+  if (res.json.length > 1) {
+    if (phone) {
+      const named = res.json.filter((row) => phoneHitMatchesName(row, client));
+      if (named.length === 1) {
+        const id = named[0] && named[0].id;
+        if (!id) throw new SyncStop('Apricot patient match had no id');
+        return { id };
+      }
+    }
+    throw new SyncStop(
+      `${res.json.length} clinic patients matched; not guessing and not creating another`,
+    );
   }
   if (!phone || !name) {
     throw new SyncStop('Client needs a name and phone to create an Apricot patient');

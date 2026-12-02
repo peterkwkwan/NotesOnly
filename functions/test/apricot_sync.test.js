@@ -353,6 +353,45 @@ describe('syncAppointmentWrite', () => {
     assert.equal(creates(calls).length, 0);
   });
 
+  it('keeps the one phone hit whose first and last name match', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      {
+        url: 'keyword=60174382',
+        json: [
+          { id: 'other', firstName: 'PETER', lastName: 'WONG' },
+          { id: PATIENT_ID, fullName: 'KWAN, PETER' },
+        ],
+      },
+      { url: '/checkClash/', json: [] },
+      { url: '/api/booking-details', method: 'POST', json: createdBooking() },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'create');
+    const post = creates(calls)[0];
+    assert.deepEqual(post.body.clinicPatient, { id: PATIENT_ID });
+    assert.equal(calls.filter((call) => call.url.includes('clinic-patients')).length, 1);
+  });
+
+  it('still fails when more than one phone hit matches the name', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      {
+        url: 'keyword=60174382',
+        json: [
+          { id: 'a', firstName: 'Peter', lastName: 'Kwan' },
+          { id: 'b', fullName: 'peter kwan' },
+        ],
+      },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /2 clinic patients matched/);
+    assert.equal(creates(calls).length, 0);
+  });
+
   it('stops when the staff account requires 2FA', async () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([
