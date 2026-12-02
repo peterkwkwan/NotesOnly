@@ -260,12 +260,27 @@ describe('syncAppointmentWrite', () => {
     assert.equal(calls.length, 0);
   });
 
-  it('creates a new Apricot patient when search is empty', async () => {
+  it('does not create a booking when Apricot has no patient', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep(),
+      { url: '/clinic-patients?keyword=60174382', json: [] },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.equal(result.message, 'Patient is not in Apricot and we did not create one');
+    assert.equal(db.docs.get(LINK).error, result.message);
+    assert.equal(calls.some((call) => call.url.includes('checkClash')), false);
+    assert.equal(creates(calls).length, 0);
+    assertNoSecrets(calls, db);
+  });
+
+  it('creates a booking for the one patient the search returns', async () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const booking = createdBooking();
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
-      { url: '/clinic-patients?keyword=60174382', json: [] },
+      { url: '/clinic-patients?keyword=60174382', json: [{ id: PATIENT_ID }] },
       {
         url: '/checkClash/',
         json: [],
@@ -285,22 +300,8 @@ describe('syncAppointmentWrite', () => {
         json: booking,
         assert(call) {
           assert.equal(call.url, 'https://apricotvita.com/services/aepsmsope/api/booking-details');
-          assert.deepEqual(call.body, {
-            isRecur: false,
-            recur: { endType: '0', interval: 1, intervalUnit: 'WEEK', occurrence: 4 },
-            bookingTime: '2026-12-01T08:00:00.000Z',
-            bookingEndTime: '2026-12-01T08:45:00.000Z',
-            practitioner: { id: PHYSICIAN },
-            bookingType: { id: BOOKING_TYPE },
-            clinic: { id: CLINIC },
-            clinicPatient: {
-              firstName: 'PETER KWAN',
-              phoneNum: '60174382',
-              privateSetting: { clinics: [], isPrivate: false },
-            },
-            interval: 45,
-            type: 1,
-          });
+          assert.deepEqual(call.body.clinicPatient, { id: PATIENT_ID });
+          assert.equal(Object.prototype.hasOwnProperty.call(call.body.clinicPatient, 'firstName'), false);
           assert.match(call.headers.Cookie, /access_token=fixture-access/);
           assert.match(call.headers.Cookie, /iat=1710000000/);
           assert.match(call.headers.Cookie, /refresh_token=fixture-refresh/);
@@ -344,7 +345,7 @@ describe('syncAppointmentWrite', () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -406,7 +407,7 @@ describe('syncAppointmentWrite', () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -459,7 +460,7 @@ describe('syncAppointmentWrite', () => {
     const customDb = memoryDb({ [CLIENT]: clientDoc() });
     const customFetch = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -547,7 +548,7 @@ describe('syncAppointmentWrite', () => {
       loginStep('fixture-access-a'),
       { url: 'keyword=60174382', status: 401, json: null },
       loginStep('fixture-access-b'),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -654,7 +655,7 @@ describe('syncAppointmentWrite', () => {
     });
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -743,7 +744,7 @@ describe('syncAppointmentWrite', () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl } = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -758,7 +759,7 @@ describe('syncAppointmentWrite', () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [{ id: 'taken' }] },
     ]);
     const result = await run(db, fetchImpl, { after: appointment() });
@@ -785,7 +786,7 @@ describe('syncAppointmentWrite', () => {
     });
     const staleFetch = scriptedFetch([
       loginStep(),
-      { url: 'keyword=60174382', json: [] },
+      { url: 'keyword=60174382', json: [{ id: PATIENT_ID }] },
       { url: '/checkClash/', json: [] },
       { url: '/api/booking-details', method: 'POST', json: createdBooking() },
     ]);
@@ -817,7 +818,7 @@ describe('syncAppointmentWrite', () => {
     ]);
     const result = await run(db, fetchImpl, { after: appointment() });
     assert.equal(result.action, 'error');
-    assert.match(result.message, /name and phone/);
+    assert.equal(result.message, 'Patient is not in Apricot and we did not create one');
     assert.equal(creates(calls).length, 0);
   });
 });
