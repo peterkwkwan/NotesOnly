@@ -95,6 +95,19 @@ service cloud.firestore {
           )
         );
         allow delete: if false;
+
+        // Written by the appointment sync function. The app only listens.
+        // A missing link has no resource; once written, the parent booking
+        // says who may read it. The link itself has no practitionerUid.
+        match /apricot/{docId} {
+          allow read: if isOrgOwner(orgId) || isOrgAdmin(orgId) || (
+            isOrgPractitioner(orgId) && (
+              resource == null
+              || get(/databases/$(database)/documents/orgs/$(orgId)/appointments/$(id)).data.practitionerUid == request.auth.uid
+            )
+          );
+          allow create, update, delete: if false;
+        }
       }
 
       // Admin is front desk and cannot read SOAP bodies.
