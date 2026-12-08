@@ -161,6 +161,69 @@ function publicMessage(err, password, username) {
   return message.slice(0, 300);
 }
 
+const BODY_SNIPPET = 400;
+
+function stepFor(url, method) {
+  const path = String(url);
+  if (path.includes('/auth/login')) return 'login';
+  if (path.includes('/clinic-patients')) return 'patientSearch';
+  if (path.includes('/checkClash/')) return 'checkClash';
+  if (path.includes('/booking-details/remove')) return 'cancel';
+  if (path.includes('/consultation-notes/booking/')) return 'bookingLookup';
+  if (path.includes('/consultation-notes/savePack')) return 'savePack';
+  if (path.includes('/consultation-notes/')) return 'noteGet';
+  if (path.includes('/booking-details')) return method === 'POST' ? 'create' : 'update';
+  return 'apricot';
+}
+
+function safeUrl(raw) {
+  try {
+    const url = new URL(String(raw));
+    for (const key of [...url.searchParams.keys()]) {
+      if (/token|password|cookie|secret/i.test(key)) url.searchParams.set(key, '[redacted]');
+    }
+    return url.toString();
+  } catch {
+    return String(raw).split('?')[0];
+  }
+}
+
+function redactLogText(value, ctx) {
+  let text = value == null ? '' : String(value);
+  const secrets = [
+    ctx && ctx.password,
+    ctx && ctx.session && ctx.session.access_token,
+    ctx && ctx.session && ctx.session.refresh_token,
+  ];
+  for (const secret of secrets) {
+    if (secret) text = text.split(secret).join('[redacted]');
+  }
+  text = text.replace(/"(?:access_token|refresh_token|password)"\s*:\s*"[^"]*"/gi, (match) => {
+    const key = match.slice(1, match.indexOf('"', 1));
+    return `"${key}":"[redacted]"`;
+  });
+  text = text.replace(/(?:access_token|refresh_token)=[^;\s&"]+/gi, (match) => {
+    return match.slice(0, match.indexOf('=')) + '=[redacted]';
+  });
+  text = text.replace(/Cookie\s*:\s*[^\r\n]+/gi, 'Cookie: [redacted]');
+  if (text.length > BODY_SNIPPET) text = text.slice(0, BODY_SNIPPET) + '...';
+  return text;
+}
+
+function logApricotFailure(ctx, info) {
+  const row = {
+    step: info.step,
+    method: info.method,
+    url: redactLogText(safeUrl(info.url), ctx),
+    status: info.status,
+    body: redactLogText(info.bodyText, ctx),
+  };
+  if (info.step === 'patientSearch' && info.search) {
+    row.search = { name: info.search.name || '', phone: info.search.phone || '' };
+  }
+  console.error('apricot http', row);
+}
+
 function linkRef(db, orgId, appointmentId) {
   return db
     .collection('orgs')
@@ -242,6 +305,13 @@ async function login(ctx) {
     throw new SyncStop('Apricot account requires 2FA; that login path is not captured');
   }
   if (res.status !== 200) {
+    logApricotFailure(ctx, {
+      step: 'login',
+      method: 'POST',
+      url: `${ORIGIN}/auth/login`,
+      status: res.status,
+      bodyText: text,
+    });
     throw new SyncStop(`Apricot login returned HTTP ${res.status}`);
   }
   const session = {
@@ -295,7 +365,7 @@ async function ensureSession(ctx) {
   return login(ctx);
 }
 
-async function call(ctx, url, { method = 'GET', body } = {}) {
+async function call(ctx, url, { method = 'GET', body, search } = {}) {
   let allowRelogin = true;
   for (;;) {
     const session = await ensureSession(ctx);
@@ -324,6 +394,16 @@ async function call(ctx, url, { method = 'GET', body } = {}) {
       continue;
     }
     ctx.forceLogin = false;
+    if (res.status < 200 || res.status >= 300) {
+      logApricotFailure(ctx, {
+        step: stepFor(url, method),
+        method,
+        url,
+        status: res.status,
+        bodyText: text,
+        search,
+      });
+    }
     return { status: res.status, json };
   }
 }
@@ -441,7 +521,7 @@ async function resolvePatient(ctx, client) {
   const keyword = phone || name;
   if (!keyword) throw new SyncStop('Client has no phone or name to search in Apricot');
   const url = `${ORIGIN}/services/aepsmsope/api/clinic-patients?keyword=${encodeURIComponent(keyword)}`;
-  const res = await call(ctx, url);
+  const res = await call(ctx, url, { search: { name, phone } });
   if (res.status !== 200 || !Array.isArray(res.json)) {
     throw new SyncStop(
       `Apricot patient search returned HTTP ${res.status == null ? 0 : res.status}`,

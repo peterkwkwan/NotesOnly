@@ -19,6 +19,7 @@ const CLINIC = '647f0bc1251b76000940892f';
 const BOOKING_TYPE = '6ae7e9fa233dad000926ed9f';
 const PHYSIO = '6ae7eae570047c0009d4f005';
 const ROS = '6736be053e26ea00093518ea';
+const BODY_SNIPPET_LIMIT = 403;
 const BOOKING_ID = '6b0d8c95612c0000090e201c';
 const BOOKING_CODE = 'BK-20261130-00078';
 const PATIENT_ID = '6b03965aeb8f57000a58c4e1';
@@ -902,5 +903,45 @@ describe('syncAppointmentWrite', () => {
     assert.equal(result.action, 'error');
     assert.equal(result.message, 'Client needs a name and phone to create an Apricot patient');
     assert.equal(creates(calls).length, 0);
+  });
+
+  it('logs a patient search failure without secrets', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const logged = [];
+    const original = console.error;
+    console.error = (...args) => logged.push(args);
+    try {
+      const { fetchImpl } = scriptedFetch([
+        loginStep(),
+        {
+          url: 'keyword=60174382',
+          status: 403,
+          json: {
+            message: 'denied access_token=fixture-access refresh_token=fixture-refresh',
+            password: 'fixture-password',
+            cookie: 'Cookie: access_token=fixture-access; refresh_token=fixture-refresh',
+            pad: 'x'.repeat(500),
+          },
+        },
+      ]);
+      const result = await run(db, fetchImpl, { after: appointment() });
+      assert.equal(result.action, 'error');
+      assert.equal(result.message, 'Apricot patient search returned HTTP 403');
+      assert.equal(db.docs.get(LINK).error, result.message);
+      const row = logged.find((args) => args[0] === 'apricot http')[1];
+      assert.equal(row.step, 'patientSearch');
+      assert.equal(row.method, 'GET');
+      assert.equal(row.status, 403);
+      assert.match(row.url, /\/clinic-patients\?keyword=60174382$/);
+      assert.deepEqual(row.search, { name: 'PETER KWAN', phone: '60174382' });
+      assert.ok(row.body.length <= BODY_SNIPPET_LIMIT);
+      const dumped = JSON.stringify(row);
+      assert.equal(dumped.includes('fixture-password'), false);
+      assert.equal(dumped.includes('fixture-access'), false);
+      assert.equal(dumped.includes('fixture-refresh'), false);
+      assert.match(row.body, /Cookie: \[redacted\]/);
+    } finally {
+      console.error = original;
+    }
   });
 });

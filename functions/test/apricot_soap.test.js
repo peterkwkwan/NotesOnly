@@ -349,4 +349,37 @@ describe('syncNoteWrite', () => {
     assert.equal(db.docs.get(NOTE_LINK).noteId, undefined);
     assert.match(db.docs.get(NOTE_LINK).error, /did not echo/);
   });
+
+  it('logs a savePack HTTP failure without tokens', async () => {
+    const logged = [];
+    const original = console.error;
+    console.error = (...args) => logged.push(args);
+    try {
+      const db = memoryDb({ [APPT_LINK]: bookingLink() });
+      const { fetchImpl } = scriptedFetch([
+        loginStep(),
+        { url: '?target=note', json: [{ id: NOTE_ID, code: NOTE_CODE }] },
+        { url: `/consultation-notes/${NOTE_ID}`, json: openedNote() },
+        {
+          url: 'savePack',
+          method: 'POST',
+          status: 500,
+          json: { message: 'nope', access_token: 'fixture-access', password: 'fixture-password' },
+        },
+      ]);
+      const result = await run(db, fetchImpl, note());
+      assert.equal(result.action, 'error');
+      assert.equal(result.message, 'Apricot savePack returned HTTP 500');
+      const row = logged.find((args) => args[0] === 'apricot http')[1];
+      assert.equal(row.step, 'savePack');
+      assert.equal(row.method, 'POST');
+      assert.equal(row.status, 500);
+      assert.match(row.url, /\/consultation-notes\/savePack$/);
+      const dumped = JSON.stringify(row);
+      assert.equal(dumped.includes('fixture-password'), false);
+      assert.equal(dumped.includes('fixture-access'), false);
+    } finally {
+      console.error = original;
+    }
+  });
 });
