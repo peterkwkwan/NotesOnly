@@ -189,6 +189,10 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
       );
       return;
     }
+    if (_visitReasonCtrl.text.trim().isEmpty) {
+      showPelviSnackBar(context, 'Enter a visit reason');
+      return;
+    }
     setState(() => _saving = true);
     final db = AppDatabaseProvider.of(context);
     try {

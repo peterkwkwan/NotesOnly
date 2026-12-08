@@ -208,6 +208,10 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
       setState(() => _clientError = 'Pick a client');
       return;
     }
+    if (_visitReasonCtrl.text.trim().isEmpty) {
+      showPelviSnackBar(context, 'Enter a visit reason');
+      return;
+    }
     setState(() => _saving = true);
     final db = AppDatabaseProvider.of(context);
     try {

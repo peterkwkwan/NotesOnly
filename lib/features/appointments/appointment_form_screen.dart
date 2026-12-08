@@ -428,6 +428,10 @@ class _AppointmentFormScreenState extends State<AppointmentFormScreen> {
     if (!_formKey.currentState!.validate()) return;
     final clientId = _clientId;
     if (clientId == null) return;
+    if (_visitReasonCtrl.text.trim().isEmpty) {
+      showPelviSnackBar(context, 'Enter a visit reason');
+      return;
+    }
     if (_editing && !_canMutate) {
       showPelviSnackBar(
         context,

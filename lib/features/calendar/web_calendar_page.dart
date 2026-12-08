@@ -632,6 +632,10 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   Future<void> _saveEdit(AppDatabase db, int defaultMins) async {
     final row = _reassign;
     if (row == null || _saving) return;
+    if (_visitReasonCtrl.text.trim().isEmpty) {
+      showPelviSnackBar(context, 'Enter a visit reason');
+      return;
+    }
     if (!_canMutateAppt(row.appointment)) {
       showPelviSnackBar(
         context,
@@ -860,6 +864,10 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   Future<void> _save(AppDatabase db, int defaultMins) async {
     final clientId = _clientId;
     if (clientId == null || _saving) return;
+    if (_visitReasonCtrl.text.trim().isEmpty) {
+      showPelviSnackBar(context, 'Enter a visit reason');
+      return;
+    }
     final startsAt = DateTime(
       _selected.year,
       _selected.month,
@@ -3319,8 +3327,10 @@ class _ReassignPanel extends StatelessWidget {
                   notesCtrl.text.trim() != (appt.notes ?? '').trim();
               final reasonDirty = visitReasonCtrl.text.trim() !=
                   (appt.visitReason ?? '').trim();
+              final reasonOk = visitReasonCtrl.text.trim().isNotEmpty;
               final canSave = canMutate &&
                   !saving &&
+                  reasonOk &&
                   (fieldsDirty ||
                       notesDirty ||
                       reasonDirty ||
