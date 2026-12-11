@@ -644,6 +644,25 @@ describe('syncAppointmentWrite', () => {
     assert.equal(calls.some((call) => call.url.includes('refresh')), false);
   });
 
+  it('signs in again after a 403 once, then surfaces a second 403', async () => {
+    const db = memoryDb({ [CLIENT]: clientDoc() });
+    const { fetchImpl, calls } = scriptedFetch([
+      loginStep('fixture-access-a'),
+      { url: 'keyword=60174382', status: 403, json: null },
+      loginStep('fixture-access-b'),
+      { url: 'keyword=60174382', status: 403, json: null },
+    ]);
+    const result = await run(db, fetchImpl, { after: appointment() });
+    assert.equal(result.action, 'error');
+    assert.match(result.message, /patient search returned HTTP 403/);
+    const logins = calls.filter((call) => call.url.includes('/auth/login'));
+    assert.equal(logins.length, 2);
+    const searches = calls.filter((call) => call.url.includes('clinic-patients'));
+    assert.equal(searches.length, 2);
+    assert.match(searches[1].headers.Cookie, /access_token=fixture-access-b/);
+    assert.equal(calls.some((call) => call.url.includes('refresh')), false);
+  });
+
   it('does not create again when the link already has a booking id', async () => {
     const stored = {
       id: '6b0edc3c612c9000090fd88d',
@@ -910,19 +929,18 @@ describe('syncAppointmentWrite', () => {
     const logged = [];
     const original = console.error;
     console.error = (...args) => logged.push(args);
+    const deniedBody = {
+      message: 'denied access_token=fixture-access refresh_token=fixture-refresh',
+      password: 'fixture-password',
+      cookie: 'Cookie: access_token=fixture-access; refresh_token=fixture-refresh',
+      pad: 'x'.repeat(500),
+    };
     try {
       const { fetchImpl } = scriptedFetch([
         loginStep(),
-        {
-          url: 'keyword=60174382',
-          status: 403,
-          json: {
-            message: 'denied access_token=fixture-access refresh_token=fixture-refresh',
-            password: 'fixture-password',
-            cookie: 'Cookie: access_token=fixture-access; refresh_token=fixture-refresh',
-            pad: 'x'.repeat(500),
-          },
-        },
+        { url: 'keyword=60174382', status: 403, json: deniedBody },
+        loginStep('fixture-access-b'),
+        { url: 'keyword=60174382', status: 403, json: deniedBody },
       ]);
       const result = await run(db, fetchImpl, { after: appointment() });
       assert.equal(result.action, 'error');

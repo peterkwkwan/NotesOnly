@@ -387,7 +387,10 @@ async function call(ctx, url, { method = 'GET', body, search } = {}) {
         json = null;
       }
     }
-    if (res.status === 401 && allowRelogin) {
+    // Apricot sometimes answers a revoked staff cookie with 403 (empty body)
+    // instead of 401 — same one-shot re-login as 401. Not 400: that is body
+    // validation and would only burn another login.
+    if ((res.status === 401 || res.status === 403) && allowRelogin) {
       allowRelogin = false;
       ctx.forceLogin = true;
       ctx.session = null;
