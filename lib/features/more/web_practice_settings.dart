@@ -477,7 +477,6 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
           children: [
             DesktopPageHeader(
               title: 'Practice settings',
-              subtitle: 'Manage the defaults for your practice.',
               actions: [
                 if (showSave) ...[
                   DesktopOutlineAction(
