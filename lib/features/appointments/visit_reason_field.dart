@@ -98,25 +98,26 @@ class VisitReasonInput extends StatelessWidget {
               practitionerUid: practitionerUid,
             );
             final c = PelviColors.of(context);
-            return Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                VisitReasonField(
-                  controller: controller,
-                  suggestions: catalog.names,
-                  enabled: enabled,
-                  style: style,
-                  decoration: decoration,
-                ),
-                if (amount != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 6),
-                    child: Text(
-                      '$amount ${catalog.currency}',
-                      style: TextStyle(fontSize: 13, color: c.inkMuted),
+            final base = decoration ?? const InputDecoration();
+            return VisitReasonField(
+              controller: controller,
+              suggestions: catalog.names,
+              enabled: enabled,
+              style: style,
+              decoration: amount == null
+                  ? base
+                  : base.copyWith(
+                      suffix: Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Text(
+                          '$amount ${catalog.currency}',
+                          style: TextStyle(
+                            fontSize: 13,
+                            color: c.inkMuted,
+                          ),
+                        ),
+                      ),
                     ),
-                  ),
-              ],
             );
           },
         );
