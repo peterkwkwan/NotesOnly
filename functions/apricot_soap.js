@@ -14,6 +14,7 @@ const {
   publicMessage,
   targetUidFor,
   matches,
+  isApricotSyncEnabled,
   SyncStop,
 } = require('./apricot_sync');
 
@@ -217,6 +218,9 @@ function lookupNotes(json) {
 }
 
 async function syncNoteWrite(args) {
+  if (!(await isApricotSyncEnabled(args.db, args.orgId))) {
+    return { action: 'skip' };
+  }
   const uid = await targetUidFor(args.auth, args.targetUid);
   const after = args.after;
   if (!matches(after, uid)) return { action: 'skip' };

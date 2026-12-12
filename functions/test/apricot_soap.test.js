@@ -188,6 +188,17 @@ function run(db, fetchImpl, after, extra) {
 }
 
 describe('syncNoteWrite', () => {
+  it('skips when apricot_sync_enabled is off', async () => {
+    const db = memoryDb({
+      [`orgs/${ORG}/settings/apricot_sync_enabled`]: { value: '0' },
+      [APPT_LINK]: bookingLink(),
+    });
+    const { fetchImpl, calls } = scriptedFetch([]);
+    const result = await run(db, fetchImpl, note());
+    assert.equal(result.action, 'skip');
+    assert.equal(calls.length, 0);
+  });
+
   it('updates one looked-up note and does not store the patient', async () => {
     const db = memoryDb({ [APPT_LINK]: bookingLink() });
     let sent;

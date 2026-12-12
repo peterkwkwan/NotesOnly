@@ -45,12 +45,15 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
   bool _applying = false;
   bool _dirty = false;
   bool _recallNotifs = true;
+  bool _apricotSync = true;
+  bool _isAmberHealth = false;
   _SettingsSection _section = _SettingsSection.members;
 
   String _snapClinicName = '';
   int _snapRecallDays = 30;
   int _snapPayoutPercent = AppDatabase.defaultPractitionerPayoutPercent;
   bool _snapRecallNotifs = true;
+  bool _snapApricotSync = true;
   VisitReasonCatalog _snapReasons = const VisitReasonCatalog();
   VisitReasonCatalog _reasonsDraft = const VisitReasonCatalog();
   int _reasonsRevision = 0;
@@ -96,6 +99,8 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     final recall = await db.getRecallDays();
     final payout = await db.getPractitionerPayoutPercent();
     final notifs = await db.getRecallNotificationsEnabled();
+    final apricot = await db.getApricotSyncEnabled();
+    final orgId = await db.getSetting(AppDatabase.activeOrgIdKey);
     final reasons = parseVisitReasonCatalog(
       await db.getSetting(AppDatabase.visitReasonTemplatesKey),
     );
@@ -105,6 +110,8 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
       _snapRecallDays = recall < 0 ? 30 : recall;
       _snapPayoutPercent = payout;
       _snapRecallNotifs = notifs;
+      _snapApricotSync = apricot;
+      _isAmberHealth = orgId == amberHealthOrgId;
       if (!_reasonsTouched) {
         _snapReasons = reasons;
         _reasonsDraft = reasons;
@@ -121,6 +128,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     _recallDays.text = '$_snapRecallDays';
     _payoutPercent.text = '$_snapPayoutPercent';
     _recallNotifs = _snapRecallNotifs;
+    _apricotSync = _snapApricotSync;
     _applying = false;
   }
 
@@ -166,6 +174,9 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     await db.setRecallDays(recall);
     await db.setPractitionerPayoutPercent(payout);
     await db.setRecallNotificationsEnabled(_recallNotifs);
+    if (_isAmberHealth) {
+      await db.setApricotSyncEnabled(_apricotSync);
+    }
     if (_reasonsTouched) {
       await setVisitReasonTemplates(db, _reasonsDraft);
     }
@@ -176,6 +187,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
       _snapRecallDays = recall;
       _snapPayoutPercent = payout;
       _snapRecallNotifs = _recallNotifs;
+      if (_isAmberHealth) _snapApricotSync = _apricotSync;
       if (_reasonsTouched) {
         _snapReasons = parseVisitReasonCatalog(
           encodeVisitReasonCatalog(_reasonsDraft),
@@ -261,7 +273,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
                 label: 'Practitioner payout',
                 helper:
                     'Percent of visit billable paid to the practitioner. Calendar billed and projected use this share. Unset defaults to 100%.',
-                showDivider: false,
+                showDivider: _isAmberHealth,
                 control: DesktopSettingsTextControl(
                   controller: _payoutPercent,
                   keyboardType: TextInputType.number,
@@ -269,6 +281,22 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
                   suffixText: '%',
                 ),
               ),
+              if (_isAmberHealth)
+                DesktopSettingsRow(
+                  label: 'Apricot sync',
+                  helper:
+                      'Push appointments and published notes for pelvirun@gmail.com to Apricot. Off skips sync.',
+                  showDivider: false,
+                  control: Switch.adaptive(
+                    value: _apricotSync,
+                    onChanged: (v) {
+                      setState(() {
+                        _apricotSync = v;
+                        _dirty = true;
+                      });
+                    },
+                  ),
+                ),
             ],
           ),
         ),

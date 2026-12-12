@@ -7,6 +7,7 @@ const {
   nationalPhone,
   resetForTests,
   PRACTITIONER_EMAIL,
+  isApricotSyncEnabled,
 } = require('../apricot_sync');
 
 const ORG = 'org1';
@@ -220,6 +221,33 @@ describe('nationalPhone', () => {
 });
 
 describe('syncAppointmentWrite', () => {
+  it('skips when apricot_sync_enabled is off; unset defaults on', async () => {
+    assert.equal(await isApricotSyncEnabled(memoryDb(), ORG), true);
+    assert.equal(
+      await isApricotSyncEnabled(
+        memoryDb({ [`orgs/${ORG}/settings/apricot_sync_enabled`]: { value: '1' } }),
+        ORG,
+      ),
+      true,
+    );
+    assert.equal(
+      await isApricotSyncEnabled(
+        memoryDb({ [`orgs/${ORG}/settings/apricot_sync_enabled`]: { value: '0' } }),
+        ORG,
+      ),
+      false,
+    );
+
+    const off = memoryDb({
+      [`orgs/${ORG}/settings/apricot_sync_enabled`]: { value: '0' },
+      [CLIENT]: clientDoc(),
+    });
+    const { fetchImpl, calls } = scriptedFetch([]);
+    const disabled = await run(off, fetchImpl, { after: appointment() });
+    assert.equal(disabled.action, 'skip');
+    assert.equal(calls.length, 0);
+  });
+
   it('ignores practitioners other than pelvirun@gmail.com, including the display name Mandy Shum', async () => {
     const db = memoryDb({ [CLIENT]: clientDoc() });
     const { fetchImpl, calls } = scriptedFetch([]);

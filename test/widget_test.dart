@@ -2183,6 +2183,7 @@ void main() {
     expect(await db.getClinicHoursEnd(), '18:00');
     expect(await db.getTimezone(), 'Asia/Hong_Kong');
     expect(await db.getRecallNotificationsEnabled(), isTrue);
+    expect(await db.getApricotSyncEnabled(), isTrue);
     expect(await db.getDarkModeEnabled(), isFalse);
 
     await db.setClinicName('Pelvi Clinic');
@@ -2192,6 +2193,7 @@ void main() {
     await db.setClinicHoursEnd('17:00');
     await db.setTimezone('America/Toronto');
     await db.setRecallNotificationsEnabled(false);
+    await db.setApricotSyncEnabled(false);
 
     final clientId = await db.insertClient(
       firstName: 'Ada',
@@ -2236,6 +2238,7 @@ void main() {
     expect(await other.getClinicHoursStart(), '08:30');
     expect(await other.getTimezone(), 'America/Toronto');
     expect(await other.getRecallNotificationsEnabled(), isFalse);
+    expect(await other.getApricotSyncEnabled(), isFalse);
 
     final clients = await other.watchClients().first;
     expect(clients, hasLength(1));

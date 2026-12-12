@@ -422,6 +422,20 @@ async function defaultMinutes(db, orgId, uid) {
   return 60;
 }
 
+/** Org setting `apricot_sync_enabled`. Unset → on (matches historical sync). */
+async function isApricotSyncEnabled(db, orgId) {
+  if (!db || !orgId) return true;
+  const snap = await db
+    .collection('orgs')
+    .doc(orgId)
+    .collection('settings')
+    .doc('apricot_sync_enabled')
+    .get();
+  if (!snap.exists) return true;
+  const value = snap.data() && snap.data().value;
+  return String(value == null ? '' : value) !== '0';
+}
+
 async function slotFor(ctx, appt, uid) {
   const start = asDate(appt.startsAt);
   if (!start) throw new SyncStop('Appointment has no start time');
@@ -681,6 +695,9 @@ function healthy(link, slot, appt) {
 }
 
 async function syncAppointmentWrite(args) {
+  if (!(await isApricotSyncEnabled(args.db, args.orgId))) {
+    return { action: 'skip' };
+  }
   const uid = await targetUidFor(args.auth, args.targetUid);
   const beforeHit = matches(args.before, uid);
   const afterHit = matches(args.after, uid);
@@ -746,5 +763,6 @@ module.exports = {
   publicMessage,
   targetUidFor,
   matches,
+  isApricotSyncEnabled,
   SyncStop,
 };

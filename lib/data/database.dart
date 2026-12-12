@@ -596,6 +596,9 @@ class AppDatabase extends _$AppDatabase {
       snapToAllowedMinutes(minutes, appointmentDurationChoices);
   static const recallNotificationsKey = 'recall_notifications_enabled';
   static const defaultRecallNotifications = '1';
+  /// Amber Health: push appointments/notes to Apricot. Unset → on.
+  static const apricotSyncEnabledKey = 'apricot_sync_enabled';
+  static const defaultApricotSyncEnabled = '1';
   /// `light` | `dark` — Account Settings toggle; default light.
   static const themeModeKey = 'theme_mode';
   static const defaultThemeMode = 'light';
@@ -1107,6 +1110,24 @@ class AppDatabase extends _$AppDatabase {
         .map((rows) {
           final raw = rows.isEmpty ? null : rows.first.value;
           return (raw ?? defaultRecallNotifications) != '0';
+        });
+  }
+
+  Future<bool> getApricotSyncEnabled() async {
+    final raw = await getSetting(apricotSyncEnabledKey);
+    return (raw ?? defaultApricotSyncEnabled) != '0';
+  }
+
+  Future<void> setApricotSyncEnabled(bool enabled) =>
+      setSetting(apricotSyncEnabledKey, enabled ? '1' : '0');
+
+  Stream<bool> watchApricotSyncEnabled() {
+    return (select(settings)
+          ..where((t) => t.key.equals(apricotSyncEnabledKey)))
+        .watch()
+        .map((rows) {
+          final raw = rows.isEmpty ? null : rows.first.value;
+          return (raw ?? defaultApricotSyncEnabled) != '0';
         });
   }
 
