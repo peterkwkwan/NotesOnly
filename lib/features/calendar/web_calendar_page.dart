@@ -1630,7 +1630,7 @@ class _BillingSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
     final title =
-        '${_monthNames[month.month - 1]} ${month.year} practitioner payout';
+        '${_monthNames[month.month - 1]} - ${month.year}';
     return Container(
       height: 96,
       padding: const EdgeInsets.symmetric(horizontal: 20),

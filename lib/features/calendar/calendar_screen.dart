@@ -937,7 +937,7 @@ class _MobileBillingSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${_monthNames[month.month - 1]} ${month.year} practitioner payout',
+            '${_monthNames[month.month - 1]} - ${month.year}',
             style: TextStyle(
               fontSize: 13,
               height: 18 / 13,
