@@ -200,7 +200,7 @@ class _VisitReasonEditorState extends State<VisitReasonEditor> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.center,
               children: [
                 Text(
                   'Pricing rules',
@@ -350,57 +350,62 @@ class _ReasonMatrixState extends State<_ReasonMatrix> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: _renaming
-                        ? TextField(
-                            controller: draft.name,
-                            focusNode: _nameFocus,
-                            style: TextStyle(
-                              fontSize: 16,
-                              height: 24 / 16,
-                              fontWeight: FontWeight.w600,
-                              color: c.ink,
+            DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border(bottom: BorderSide(color: c.border)),
+              ),
+              child: Padding(
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _renaming
+                          ? TextField(
+                              controller: draft.name,
+                              focusNode: _nameFocus,
+                              style: TextStyle(
+                                fontSize: 16,
+                                height: 24 / 16,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
+                              decoration: const InputDecoration(
+                                isDense: true,
+                                hintText: 'Visit reason name',
+                                border: InputBorder.none,
+                                enabledBorder: InputBorder.none,
+                                focusedBorder: InputBorder.none,
+                                contentPadding: EdgeInsets.zero,
+                              ),
+                              onSubmitted: (_) => _stopRename(),
+                              onEditingComplete: _stopRename,
+                            )
+                          : Text(
+                              name,
+                              style: TextStyle(
+                                fontSize: 16,
+                                height: 24 / 16,
+                                fontWeight: FontWeight.w600,
+                                color: c.ink,
+                              ),
                             ),
-                            decoration: const InputDecoration(
-                              isDense: true,
-                              hintText: 'Visit reason name',
-                              border: InputBorder.none,
-                              enabledBorder: InputBorder.none,
-                              focusedBorder: InputBorder.none,
-                              contentPadding: EdgeInsets.zero,
-                            ),
-                            onSubmitted: (_) => _stopRename(),
-                            onEditingComplete: _stopRename,
-                          )
-                        : Text(
-                            name,
-                            style: TextStyle(
-                              fontSize: 16,
-                              height: 24 / 16,
-                              fontWeight: FontWeight.w600,
-                              color: c.ink,
-                            ),
-                          ),
-                  ),
-                  const SizedBox(width: 14),
-                  _TextAction(
-                    label: _renaming ? 'Done' : 'Rename',
-                    color: _matrixAction,
-                    onPressed: _renaming ? _stopRename : _startRename,
-                  ),
-                  _TextAction(
-                    label: 'Remove',
-                    color: _matrixMuted,
-                    onPressed: widget.onRemove,
-                  ),
-                ],
+                    ),
+                    const SizedBox(width: 14),
+                    _TextAction(
+                      label: _renaming ? 'Done' : 'Rename',
+                      color: _matrixAction,
+                      onPressed: _renaming ? _stopRename : _startRename,
+                    ),
+                    _TextAction(
+                      label: 'Remove',
+                      color: _matrixMuted,
+                      onPressed: widget.onRemove,
+                    ),
+                  ],
+                ),
               ),
             ),
-            Divider(height: 1, thickness: 1, color: c.border),
             LayoutBuilder(
               builder: (context, constraints) {
                 final maxW = constraints.maxWidth;
@@ -449,8 +454,13 @@ class _ReasonMatrixState extends State<_ReasonMatrix> {
                           ],
                         ),
                         if (widget.bookable.isNotEmpty) ...[
-                          ColoredBox(
-                            color: _matrixHeaderWash,
+                          DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: _matrixHeaderWash,
+                              border: Border(
+                                bottom: BorderSide(color: c.border),
+                              ),
+                            ),
                             child: const SizedBox(
                               height: 30,
                               width: double.infinity,
@@ -471,7 +481,6 @@ class _ReasonMatrixState extends State<_ReasonMatrix> {
                               ),
                             ),
                           ),
-                          Divider(height: 1, thickness: 1, color: c.border),
                           for (var m = 0; m < widget.bookable.length; m++) ...[
                             _MatrixRow(
                               height: 46,
@@ -521,74 +530,72 @@ class _DurationHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
-    return ColoredBox(
-      color: _matrixHeaderWash,
+    final durations = AppDatabase.appointmentDurationChoices;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: _matrixHeaderWash,
+        border: Border(bottom: BorderSide(color: c.border)),
+      ),
       child: SizedBox(
         height: 36,
-        child: Column(
-          children: [
-            Expanded(
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 20),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 20),
+          child: Row(
+            children: [
+              SizedBox(
+                width: _labelCol,
                 child: Row(
                   children: [
-                    SizedBox(
-                      width: _labelCol,
-                      child: Row(
-                        children: [
-                          Text(
-                            'Rate',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 18 / 12,
-                              fontWeight: FontWeight.w600,
-                              color: _matrixMuted,
-                            ),
-                          ),
-                          Text(
-                            ' · ',
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 18 / 12,
-                              color: _matrixMuted,
-                            ),
-                          ),
-                          Text(
-                            currency,
-                            style: TextStyle(
-                              fontSize: 11,
-                              height: 17 / 11,
-                              fontWeight: FontWeight.w600,
-                              color: _matrixMuted,
-                            ),
-                          ),
-                        ],
+                    Text(
+                      'Rate',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 18 / 12,
+                        fontWeight: FontWeight.w600,
+                        color: _matrixMuted,
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    for (final minutes
-                        in AppDatabase.appointmentDurationChoices)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                          child: Text(
-                            '$minutes min',
-                            textAlign: TextAlign.right,
-                            style: TextStyle(
-                              fontSize: 12,
-                              height: 18 / 12,
-                              fontWeight: FontWeight.w600,
-                              color: _matrixMuted,
-                            ),
-                          ),
-                        ),
+                    Text(
+                      ' · ',
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 18 / 12,
+                        color: _matrixMuted,
                       ),
+                    ),
+                    Text(
+                      currency,
+                      style: TextStyle(
+                        fontSize: 11,
+                        height: 17 / 11,
+                        fontWeight: FontWeight.w600,
+                        color: _matrixMuted,
+                      ),
+                    ),
                   ],
                 ),
               ),
-            ),
-            Divider(height: 1, thickness: 1, color: c.border),
-          ],
+              const SizedBox(width: 10),
+              for (var i = 0; i < durations.length; i++) ...[
+                if (i > 0) const SizedBox(width: 10),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(
+                      '${durations[i]} min',
+                      textAlign: TextAlign.right,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 18 / 12,
+                        fontWeight: FontWeight.w600,
+                        color: _matrixMuted,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -679,7 +686,11 @@ class _AmountCell extends StatelessWidget {
               ),
               filled: true,
               fillColor: tintOverride ? _matrixOverrideFill : Colors.white,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 10),
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 10,
+                vertical: 6,
+              ),
+              constraints: const BoxConstraints(minHeight: 32, maxHeight: 32),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(6),
                 borderSide: BorderSide(

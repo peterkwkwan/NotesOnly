@@ -1169,9 +1169,25 @@ class DesktopPageHeader extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: Text(
-                title,
-                style: DesktopChromeButtons.titleStyle.copyWith(color: c.ink),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: DesktopChromeButtons.titleStyle.copyWith(color: c.ink),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 5),
+                    Text(
+                      subtitle!,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: c.inkMuted,
+                      ),
+                    ),
+                  ],
+                ],
               ),
             ),
             if (actions.isNotEmpty) ...[
@@ -1183,15 +1199,6 @@ class DesktopPageHeader extends StatelessWidget {
             ],
           ],
         ),
-        if (subtitle != null && subtitle!.isNotEmpty)
-          Text(
-            subtitle!,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: c.inkMuted,
-            ),
-          ),
       ],
     );
   }
