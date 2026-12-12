@@ -501,7 +501,7 @@ class AppDatabase extends _$AppDatabase {
       'default_appointment_minutes__$uid';
   static const defaultAppointmentMinutes = '60';
   /// Allowed practice-default appointment lengths (minutes).
-  static const allowedAppointmentMinutes = <int>[45, 60, 90];
+  static const allowedAppointmentMinutes = <int>[30, 45, 60, 90, 120];
   /// Per-appointment duration choices on New/Edit booking forms.
   static const appointmentDurationChoices = <int>[30, 45, 60, 90, 120];
   /// Clinic visit-reason names and prices. Owner/admin edit.
