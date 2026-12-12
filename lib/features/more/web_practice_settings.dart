@@ -246,17 +246,14 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
           title: 'Members',
           child: PracticeMembersPanel(),
         ),
-      _SettingsSection.visitReasons => _Panel(
-          title: 'Appointment Pricing',
-          child: VisitReasonEditor(
-            key: ValueKey(_reasonsRevision),
-            initial: _reasonsDraft,
-            onChanged: (catalog) {
-              _reasonsDraft = catalog;
-              _reasonsTouched = true;
-              if (!_dirty) setState(() => _dirty = true);
-            },
-          ),
+      _SettingsSection.visitReasons => VisitReasonEditor(
+          key: ValueKey(_reasonsRevision),
+          initial: _reasonsDraft,
+          onChanged: (catalog) {
+            _reasonsDraft = catalog;
+            _reasonsTouched = true;
+            if (!_dirty) setState(() => _dirty = true);
+          },
         ),
       _SettingsSection.recall => _Panel(
           title: 'Recall management',
