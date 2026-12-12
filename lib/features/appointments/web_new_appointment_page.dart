@@ -8,7 +8,6 @@ import '../../data/database_provider.dart';
 import '../../data/org.dart';
 import '../../data/org_directory.dart';
 import '../../theme/theme.dart';
-import '../../widgets/desktop_settings_controls.dart';
 import '../../widgets/picker_sheet.dart';
 import '../../widgets/show_snack.dart';
 import '../clients/client_format.dart';
@@ -17,7 +16,7 @@ import '../shell/desktop_chrome.dart';
 import 'appointment_form_screen.dart';
 import 'visit_reason_field.dart';
 
-/// Desktop full-page create flow (Figma `Desktop / New appointment`).
+/// Desktop full-page create flow (Figma `Desktop / New appointment` `164:226`).
 class WebNewAppointmentPage extends StatefulWidget {
   const WebNewAppointmentPage({
     super.key,
@@ -177,6 +176,21 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
     if (picked != null) setState(() => _time = picked);
   }
 
+  Future<void> _pickDuration() async {
+    final mins = await showPelviPickerSheet<int>(
+      context: context,
+      title: 'Duration',
+      selected: AppDatabase.appointmentDurationChoices.contains(_durationMins)
+          ? _durationMins
+          : AppDatabase.snapAppointmentDuration(_durationMins),
+      options: [
+        for (final m in AppDatabase.appointmentDurationChoices)
+          PelviPickerOption(value: m, label: '$m minutes'),
+      ],
+    );
+    if (mins != null) setState(() => _durationMins = mins);
+  }
+
   Future<void> _pickClient(List<Client> clients) async {
     final id = await showPelviPickerSheet<int>(
       context: context,
@@ -200,6 +214,12 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
         _clientError = null;
       });
     }
+  }
+
+  void _cancel() {
+    if (_saving) return;
+    final nav = Navigator.of(context);
+    if (nav.canPop()) nav.pop();
   }
 
   Future<void> _save() async {
@@ -257,39 +277,41 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            if (crumb.isNotEmpty)
-              DesktopBreadcrumb(
-                text: crumb,
-                onAncestorTap: (_) {
-                  final nav = Navigator.of(context);
-                  if (nav.canPop()) nav.pop();
-                },
-              )
-            else
-              const DesktopBreadcrumb(text: ''),
-            Text(
-              'New appointment',
-              style: TextStyle(
-                fontSize: 29,
-                height: 1.5,
-                fontWeight: FontWeight.w600,
-                color: c.ink,
-              ),
+            DesktopPageHeader(
+              title: 'New appointment',
+              subtitle: 'Book a visit for a client.',
+              breadcrumb: crumb,
+              onBreadcrumbAncestor: crumb.isEmpty
+                  ? null
+                  : (_) {
+                      final nav = Navigator.of(context);
+                      if (nav.canPop()) nav.pop();
+                    },
             ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 26),
             Container(
-              width: 560,
-              padding: const EdgeInsets.all(28),
+              width: 760,
+              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: c.surface,
-                borderRadius: BorderRadius.circular(PelviRadius.lg),
+                borderRadius: BorderRadius.circular(PelviRadius.button),
                 border: Border.all(color: c.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _FieldLabel('CLIENT'),
-                  const SizedBox(height: 6),
+                  Text(
+                    'Appointment details',
+                    style: TextStyle(
+                      fontSize: 18,
+                      height: 1.5,
+                      fontWeight: FontWeight.w600,
+                      color: c.ink,
+                    ),
+                  ),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Client'),
+                  const SizedBox(height: 8),
                   if (_clientLocked)
                     FutureBuilder<Client?>(
                       future: db.getClient(widget.clientId!),
@@ -320,6 +342,7 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                                   ? 'Select client'
                                   : clientDisplayName(selected),
                               muted: selected == null,
+                              showChevron: true,
                               onTap: clients.isEmpty
                                   ? null
                                   : () => _pickClient(clients),
@@ -349,59 +372,63 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                         );
                       },
                     ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('DATE'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: formatNoteDate(_day),
-                    onTap: _pickDate,
-                  ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('TIME'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: formatApptTime(
-                      DateTime(0, 1, 1, _time.hour, _time.minute),
-                    ),
-                    onTap: _pickTime,
-                  ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('DURATION'),
-                  const SizedBox(height: 6),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      return DesktopSettingsDropdown<int>(
-                        width: constraints.maxWidth,
-                        value: AppDatabase.appointmentDurationChoices
-                                .contains(_durationMins)
-                            ? _durationMins
-                            : AppDatabase.snapAppointmentDuration(
-                                _durationMins),
-                        items: [
-                          for (final m
-                              in AppDatabase.appointmentDurationChoices)
-                            DesktopSettingsDropdownItem(
-                              value: m,
-                              label: '$m minutes',
+                  const SizedBox(height: 24),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Date'),
+                            const SizedBox(height: 8),
+                            _FieldBox(
+                              value: formatNoteDate(_day),
+                              onTap: _pickDate,
                             ),
-                        ],
-                        onChanged: (v) => setState(() => _durationMins = v),
-                      );
-                    },
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Time'),
+                            const SizedBox(height: 8),
+                            _FieldBox(
+                              value: formatApptTime(
+                                DateTime(0, 1, 1, _time.hour, _time.minute),
+                              ),
+                              onTap: _pickTime,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Duration'),
+                  const SizedBox(height: 8),
+                  _FieldBox(
+                    value: '$_durationMins minutes',
+                    showChevron: true,
+                    onTap: _pickDuration,
                   ),
                   if (_canAssignPractitioner) ...[
-                    const SizedBox(height: 20),
-                    const _FieldLabel('PRACTITIONER'),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 24),
+                    const _FieldLabel('Practitioner'),
+                    const SizedBox(height: 8),
                     _FieldBox(
                       value: _practitionerLabel(),
                       muted: _practitionerUid.isEmpty,
+                      showChevron: true,
                       onTap: _bookable.isEmpty ? null : _pickPractitioner,
                     ),
                   ],
-                  const SizedBox(height: 20),
-                  const _FieldLabel('VISIT REASON'),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Visit reason'),
+                  const SizedBox(height: 8),
                   VisitReasonInput(
                     controller: _visitReasonCtrl,
                     minutes: _durationMins,
@@ -409,38 +436,36 @@ class _WebNewAppointmentPageState extends State<WebNewAppointmentPage> {
                     style: TextStyle(fontSize: 13, color: c.ink),
                     decoration: desktopVisitReasonDecoration(c),
                   ),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: _saving || (!_clientLocked && _clientId == null)
-                        ? null
-                        : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.pink700,
-                      foregroundColor: c.inkInverse,
-                      disabledBackgroundColor: c.surfaceMuted,
-                      disabledForegroundColor: c.inkMuted,
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(PelviRadius.sm),
+                  const SizedBox(height: 24),
+                  Divider(height: 1, thickness: 1, color: c.border),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      const Spacer(),
+                      OutlinedButton(
+                        onPressed: _saving ? null : _cancel,
+                        style: DesktopChromeButtons.outlined(c),
+                        child: const Text('Cancel'),
                       ),
-                    ),
-                    child: _saving
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: c.inkInverse,
-                            ),
-                          )
-                        : const Text(
-                            'Save appointment',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
+                      const SizedBox(width: DesktopChromeButtons.gap),
+                      FilledButton(
+                        onPressed:
+                            _saving || (!_clientLocked && _clientId == null)
+                                ? null
+                                : _save,
+                        style: DesktopChromeButtons.filled(c),
+                        child: _saving
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.inkInverse,
+                                ),
+                              )
+                            : const Text('Save appointment'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -461,11 +486,10 @@ class _FieldLabel extends StatelessWidget {
     return Text(
       label,
       style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.4,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
         height: 1.5,
-        color: PelviColors.of(context).inkMuted,
+        color: PelviColors.of(context).ink,
       ),
     );
   }
@@ -475,11 +499,13 @@ class _FieldBox extends StatelessWidget {
   const _FieldBox({
     required this.value,
     this.muted = false,
+    this.showChevron = false,
     this.onTap,
   });
 
   final String value;
   final bool muted;
+  final bool showChevron;
   final VoidCallback? onTap;
 
   @override
@@ -493,20 +519,32 @@ class _FieldBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(PelviRadius.sm),
         child: Container(
           width: double.infinity,
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PelviRadius.sm),
             border: Border.all(color: c.border),
           ),
           alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: muted ? c.inkMuted : c.ink,
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: muted ? c.inkMuted : c.ink,
+                  ),
+                ),
+              ),
+              if (showChevron)
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 14,
+                  color: c.inkMuted,
+                ),
+            ],
           ),
         ),
       ),

@@ -14,7 +14,7 @@ import '../notes/open_note.dart';
 import '../shell/desktop_chrome.dart';
 import 'visit_reason_field.dart';
 
-/// Desktop full-page edit flow (Figma `Desktop / Edit appointment`).
+/// Desktop full-page edit flow (Figma `Desktop / Edit appointment` `166:41`).
 class WebEditAppointmentPage extends StatefulWidget {
   const WebEditAppointmentPage({
     super.key,
@@ -145,6 +145,12 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
     await _loadHasNote();
   }
 
+  void _cancel() {
+    if (_saving) return;
+    final nav = Navigator.of(context);
+    if (nav.canPop()) nav.pop();
+  }
+
   Future<void> _confirmDelete() async {
     if (_saving || !_canMutate) return;
     final ok = await showDialog<bool>(
@@ -238,64 +244,104 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            DesktopBreadcrumb(
-              text: crumb,
-              onAncestorTap: (_) {
+            DesktopPageHeader(
+              title: 'Edit appointment',
+              subtitle: 'Update this visit.',
+              breadcrumb: crumb,
+              onBreadcrumbAncestor: (_) {
                 final nav = Navigator.of(context);
                 if (nav.canPop()) nav.pop();
               },
             ),
-            Text(
-              'Edit appointment',
-              style: TextStyle(
-                fontSize: 29,
-                height: 1.5,
-                fontWeight: FontWeight.w600,
-                color: c.ink,
-              ),
-            ),
-            const SizedBox(height: 28),
+            const SizedBox(height: 26),
             Container(
-              width: 560,
-              padding: const EdgeInsets.all(28),
+              width: 760,
+              padding: const EdgeInsets.all(24),
               decoration: BoxDecoration(
                 color: c.surface,
-                borderRadius: BorderRadius.circular(PelviRadius.lg),
+                borderRadius: BorderRadius.circular(PelviRadius.button),
                 border: Border.all(color: c.border),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const _FieldLabel('CLIENT'),
-                  const SizedBox(height: 6),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          'Appointment details',
+                          style: TextStyle(
+                            fontSize: 18,
+                            height: 1.5,
+                            fontWeight: FontWeight.w600,
+                            color: c.ink,
+                          ),
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: _saving ? null : _openSoap,
+                        style: DesktopChromeButtons.outlined(c),
+                        child: Text(
+                          _hasNote == true
+                              ? 'Open SOAP note'
+                              : 'Create SOAP note',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Client'),
+                  const SizedBox(height: 8),
                   FutureBuilder<Client?>(
                     future: db.getClient(widget.appointment.clientId),
                     builder: (context, snap) {
                       final display = snap.data == null
                           ? name
                           : clientDisplayName(snap.data!);
-                      return _FieldBox(value: display);
+                      return _FieldBox(
+                        value: display,
+                        showChevron: true,
+                      );
                     },
                   ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('DATE'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: formatNoteDate(_day),
-                    onTap: _canMutate ? _pickDate : null,
+                  const SizedBox(height: 24),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Date'),
+                            const SizedBox(height: 8),
+                            _FieldBox(
+                              value: formatNoteDate(_day),
+                              onTap: _canMutate ? _pickDate : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 20),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const _FieldLabel('Time'),
+                            const SizedBox(height: 8),
+                            _FieldBox(
+                              value: formatApptTime(
+                                DateTime(0, 1, 1, _time.hour, _time.minute),
+                              ),
+                              onTap: _canMutate ? _pickTime : null,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('TIME'),
-                  const SizedBox(height: 6),
-                  _FieldBox(
-                    value: formatApptTime(
-                      DateTime(0, 1, 1, _time.hour, _time.minute),
-                    ),
-                    onTap: _canMutate ? _pickTime : null,
-                  ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('VISIT REASON'),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Visit reason'),
+                  const SizedBox(height: 8),
                   StreamBuilder<int>(
                     stream: db.watchDefaultAppointmentMinutes(),
                     builder: (context, snap) {
@@ -317,9 +363,9 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
                       );
                     },
                   ),
-                  const SizedBox(height: 20),
-                  const _FieldLabel('APPOINTMENT NOTES'),
-                  const SizedBox(height: 6),
+                  const SizedBox(height: 24),
+                  const _FieldLabel('Appointment notes'),
+                  const SizedBox(height: 8),
                   TextField(
                     controller: _notesCtrl,
                     maxLines: 3,
@@ -349,80 +395,48 @@ class _WebEditAppointmentPageState extends State<WebEditAppointmentPage> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 20),
-                  FilledButton(
-                    onPressed: _saving || !_canMutate ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: c.pink700,
-                      foregroundColor: c.inkInverse,
-                      disabledBackgroundColor: c.surfaceMuted,
-                      disabledForegroundColor: c.inkMuted,
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(PelviRadius.sm),
-                      ),
-                    ),
-                    child: _saving
-                        ? SizedBox(
-                            width: 18,
-                            height: 18,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: c.inkInverse,
-                            ),
-                          )
-                        : const Text(
-                            'Save changes',
-                            style: TextStyle(
-                              fontSize: 13,
-                              fontWeight: FontWeight.w600,
-                            ),
+                  const SizedBox(height: 24),
+                  Divider(height: 1, thickness: 1, color: c.border),
+                  const SizedBox(height: 24),
+                  Row(
+                    children: [
+                      if (_canMutate)
+                        TextButton(
+                          onPressed: _saving ? null : _confirmDelete,
+                          style: TextButton.styleFrom(
+                            foregroundColor: c.danger,
+                            disabledForegroundColor: c.inkMuted,
+                            minimumSize: const Size(0, DesktopChromeButtons.height),
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            visualDensity: VisualDensity.compact,
+                            textStyle: DesktopChromeButtons.labelStyle,
                           ),
-                  ),
-                  const SizedBox(height: 12),
-                  OutlinedButton(
-                    onPressed: _saving ? null : _openSoap,
-                    style: OutlinedButton.styleFrom(
-                      backgroundColor: c.surface,
-                      foregroundColor: c.ink,
-                      side: BorderSide(color: c.border),
-                      minimumSize: const Size(0, 44),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(PelviRadius.sm),
-                      ),
-                    ),
-                    child: Text(
-                      _hasNote == true ? 'Open SOAP note' : 'Create SOAP note',
-                      style: const TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                  if (_canMutate) ...[
-                    const SizedBox(height: 4),
-                    TextButton(
-                      onPressed: _saving ? null : _confirmDelete,
-                      style: TextButton.styleFrom(
-                        foregroundColor: c.danger,
-                        disabledForegroundColor: c.inkMuted,
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 8,
+                          child: const Text('Delete'),
                         ),
+                      const Spacer(),
+                      OutlinedButton(
+                        onPressed: _saving ? null : _cancel,
+                        style: DesktopChromeButtons.outlined(c),
+                        child: const Text('Cancel'),
                       ),
-                      child: const Text(
-                        'Delete',
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      const SizedBox(width: DesktopChromeButtons.gap),
+                      FilledButton(
+                        onPressed: _saving || !_canMutate ? null : _save,
+                        style: DesktopChromeButtons.filled(c),
+                        child: _saving
+                            ? SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.inkInverse,
+                                ),
+                              )
+                            : const Text('Save changes'),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ],
               ),
             ),
@@ -442,11 +456,10 @@ class _FieldLabel extends StatelessWidget {
     return Text(
       label,
       style: TextStyle(
-        fontSize: 10,
-        fontWeight: FontWeight.w600,
-        letterSpacing: 0.4,
+        fontSize: 13,
+        fontWeight: FontWeight.w400,
         height: 1.5,
-        color: PelviColors.of(context).inkMuted,
+        color: PelviColors.of(context).ink,
       ),
     );
   }
@@ -456,11 +469,13 @@ class _FieldBox extends StatelessWidget {
   const _FieldBox({
     required this.value,
     this.muted = false,
+    this.showChevron = false,
     this.onTap,
   });
 
   final String value;
   final bool muted;
+  final bool showChevron;
   final VoidCallback? onTap;
 
   @override
@@ -474,20 +489,32 @@ class _FieldBox extends StatelessWidget {
         borderRadius: BorderRadius.circular(PelviRadius.sm),
         child: Container(
           width: double.infinity,
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          height: 44,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(PelviRadius.sm),
             border: Border.all(color: c.border),
           ),
           alignment: Alignment.centerLeft,
-          child: Text(
-            value,
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.5,
-              color: muted ? c.inkMuted : c.ink,
-            ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  value,
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.5,
+                    color: muted ? c.inkMuted : c.ink,
+                  ),
+                ),
+              ),
+              if (showChevron)
+                Icon(
+                  Icons.keyboard_arrow_down,
+                  size: 14,
+                  color: c.inkMuted,
+                ),
+            ],
           ),
         ),
       ),
