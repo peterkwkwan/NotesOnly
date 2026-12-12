@@ -3,10 +3,12 @@ import 'package:flutter/material.dart';
 import '../../data/appointment_overlap.dart';
 import '../../data/apricot_link_snack.dart';
 import '../../data/auth.dart';
+import '../../data/calendar_billing.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../data/org.dart';
 import '../../data/org_directory.dart';
+import '../../data/visit_reason_prices.dart';
 import '../../theme/theme.dart';
 import '../../widgets/picker_sheet.dart';
 import '../../widgets/show_snack.dart';
@@ -105,7 +107,8 @@ bool sameVisibleCalendarRows(
         ap.startsAt != bp.startsAt ||
         ap.endsAt != bp.endsAt ||
         ap.status != bp.status ||
-        ap.practitionerUid != bp.practitionerUid) {
+        ap.practitionerUid != bp.practitionerUid ||
+        ap.visitReason != bp.visitReason) {
       return false;
     }
     final ac = a[i].client;
@@ -148,6 +151,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
   late DateTime _anchor; // week Sunday for week view; day for day; month for month
   late DateTime _selected;
   _CalView _view = _CalView.week;
+  bool _showBillableTotals = true;
   bool _panelOpen = false;
   late TimeOfDay _starts;
   late TimeOfDay _ends;
@@ -252,11 +256,22 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
     _loadRoster();
   }
 
+  /// Month shown in the billing summary (subtitle month).
+  DateTime get _billingMonth {
+    final ref = _view == _CalView.month ? _anchor : _selected;
+    return DateTime(ref.year, ref.month);
+  }
+
   Stream<List<({Appointment appointment, Client client})>> _appointments(
     AppDatabase db,
   ) {
-    final start = _rangeStart;
-    final end = _rangeEnd;
+    // Include the billing month so week/day views can total the full month.
+    final billStart = _billingMonth;
+    final billEnd = DateTime(billStart.year, billStart.month + 1);
+    var start = _rangeStart;
+    var end = _rangeEnd;
+    if (billStart.isBefore(start)) start = billStart;
+    if (billEnd.isAfter(end)) end = billEnd;
     final current = _apptStream;
     if (current != null && _apptStart == start && _apptEnd == end) {
       return current;
@@ -943,9 +958,14 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                   return StreamBuilder<String>(
                     stream: _tzStream,
                     builder: (context, tzSnap) {
-                      return StreamBuilder(
-                        stream: _appointments(db),
-                        builder: (context, apptSnap) {
+                      return StreamBuilder<String?>(
+                        stream: db.watchSetting(
+                          AppDatabase.visitReasonTemplatesKey,
+                        ),
+                        builder: (context, catalogSnap) {
+                          return StreamBuilder(
+                            stream: _appointments(db),
+                            builder: (context, apptSnap) {
                           final practitioner =
                               (nameSnap.data ?? '').trim();
                           final defaultMins = minsSnap.data ?? 60;
@@ -960,6 +980,45 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           final endHour = _parseHour(hours.$2);
                           final rows = _filteredRows(
                             apptSnap.data ?? const [],
+                          );
+                          final catalog =
+                              parseVisitReasonCatalog(catalogSnap.data);
+                          final now = DateTime.now();
+                          final monthAppts = [
+                            for (final row in rows) row.appointment,
+                          ];
+                          final billables = billableAppointmentsInMonth(
+                            appointments: monthAppts,
+                            catalog: catalog,
+                            month: _billingMonth,
+                            defaultMinutes: defaultMins,
+                          );
+                          final billing = computeMonthBillingTotals(
+                            billables: billables,
+                            month: _billingMonth,
+                            now: now,
+                          );
+                          // Daily strip covers visible days even when a week
+                          // spans two months (month card stays on billing month).
+                          final dailySource = <BillableAppointment>[];
+                          for (final appt in monthAppts) {
+                            final amount = appointmentBillableAmount(
+                              appt,
+                              catalog,
+                              defaultMinutes: defaultMins,
+                            );
+                            if (amount == null) continue;
+                            dailySource.add(
+                              BillableAppointment(
+                                startsAt: appt.startsAt,
+                                amount: amount,
+                                status: appt.status,
+                              ),
+                            );
+                          }
+                          final dailyBilled = dailyBilledTotals(
+                            billables: dailySource,
+                            now: now,
                           );
                           final draft = _panelOpen && _reassign == null
                               ? (
@@ -1010,6 +1069,11 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                             '${_monthNames[_anchor.month - 1]} ${_anchor.year}',
                                         },
                                         view: _view,
+                                        showBillableTotals:
+                                            _showBillableTotals,
+                                        onShowBillableTotals: (v) =>
+                                            setState(() =>
+                                                _showBillableTotals = v),
                                         onPrev: () => _shift(-1),
                                         onNext: () => _shift(1),
                                         onView: (v) => setState(() {
@@ -1036,6 +1100,15 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                           onOnlyMe: _filterOnlyMe,
                                         ),
                                       ),
+                                      if (_showBillableTotals) ...[
+                                        const SizedBox(height: 26),
+                                        _BillingSummary(
+                                          month: _billingMonth,
+                                          currency: catalog.currency,
+                                          billed: billing.billed,
+                                          projected: billing.projected,
+                                        ),
+                                      ],
                                       const SizedBox(height: 26),
                                       Row(
                                         crossAxisAlignment:
@@ -1056,6 +1129,11 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                 _rosterUids,
                                                 _memberNames,
                                                 rows,
+                                                _showBillableTotals,
+                                                catalog.currency,
+                                                billing.billed,
+                                                billing.projected,
+                                                dailyBilled,
                                               ),
                                               builder: (context) => _view ==
                                                       _CalView.month
@@ -1092,6 +1170,11 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                                                         _gridColW = colW;
                                                       },
                                                       draft: draft,
+                                                      showBillableTotals:
+                                                          _showBillableTotals,
+                                                      currency:
+                                                          catalog.currency,
+                                                      dailyBilled: dailyBilled,
                                                       onTapAppointment: (row) =>
                                                           _openReassign(
                                                         row,
@@ -1330,6 +1413,8 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                               );
                             },
                           );
+                            },
+                          );
                         },
                       );
                     },
@@ -1390,6 +1475,8 @@ class _Controls extends StatelessWidget {
   const _Controls({
     required this.navLabel,
     required this.view,
+    required this.showBillableTotals,
+    required this.onShowBillableTotals,
     required this.onPrev,
     required this.onNext,
     required this.onView,
@@ -1398,6 +1485,8 @@ class _Controls extends StatelessWidget {
 
   final String navLabel;
   final _CalView view;
+  final bool showBillableTotals;
+  final ValueChanged<bool> onShowBillableTotals;
   final VoidCallback onPrev;
   final VoidCallback onNext;
   final ValueChanged<_CalView> onView;
@@ -1430,6 +1519,11 @@ class _Controls extends StatelessWidget {
           tooltip: 'Next',
         ),
         const Spacer(),
+        _ShowBillableToggle(
+          value: showBillableTotals,
+          onChanged: onShowBillableTotals,
+        ),
+        const SizedBox(width: 10),
         filter,
         const SizedBox(width: 10),
         _PillButton(
@@ -1448,6 +1542,186 @@ class _Controls extends StatelessWidget {
           label: 'Month',
           selected: view == _CalView.month,
           onTap: () => onView(_CalView.month),
+        ),
+      ],
+    );
+  }
+}
+
+class _ShowBillableToggle extends StatelessWidget {
+  const _ShowBillableToggle({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(8),
+        side: BorderSide(color: c.border),
+      ),
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(8),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Show billable totals',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 20 / 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.ink,
+                ),
+              ),
+              const SizedBox(width: 9),
+              SizedBox(
+                height: 18,
+                width: 30,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: Switch(
+                    value: value,
+                    onChanged: onChanged,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _BillingSummary extends StatelessWidget {
+  const _BillingSummary({
+    required this.month,
+    required this.currency,
+    required this.billed,
+    required this.projected,
+  });
+
+  final DateTime month;
+  final String currency;
+  final int billed;
+  final int projected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    final title =
+        '${_monthNames[month.month - 1]} ${month.year} billing';
+    return Container(
+      height: 96,
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: c.border),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 235,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 24 / 16,
+                    fontWeight: FontWeight.w600,
+                    color: c.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Container(width: 1, height: 58, color: c.border),
+          const SizedBox(width: 20),
+          Expanded(
+            child: _BillingMetric(
+              label: 'Billed this month',
+              amount: formatBillableMoney(currency, billed),
+              caption: 'From appointments already billed',
+              accent: c.ink,
+            ),
+          ),
+          Container(width: 1, height: 58, color: c.border),
+          const SizedBox(width: 20),
+          Expanded(
+            child: _BillingMetric(
+              label: 'Projected month total',
+              amount: formatBillableMoney(currency, projected),
+              // Formula also adds revenue run-rate × remaining days (see calendar_billing.dart).
+              caption: 'Billed so far + remaining booked appointments',
+              accent: c.pink950,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _BillingMetric extends StatelessWidget {
+  const _BillingMetric({
+    required this.label,
+    required this.amount,
+    required this.caption,
+    required this.accent,
+  });
+
+  final String label;
+  final String amount;
+  final String caption;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            height: 18 / 12,
+            fontWeight: FontWeight.w600,
+            color: accent,
+          ),
+        ),
+        Text(
+          amount,
+          style: TextStyle(
+            fontSize: 25,
+            height: 30 / 25,
+            fontWeight: FontWeight.w600,
+            color: accent,
+          ),
+        ),
+        Text(
+          caption,
+          style: TextStyle(
+            fontSize: 11,
+            height: 16 / 11,
+            color: c.inkMuted,
+          ),
         ),
       ],
     );
@@ -1935,6 +2209,9 @@ class _WeekSchedule extends StatefulWidget {
     required this.gridKey,
     required this.onGridLayout,
     required this.draft,
+    required this.showBillableTotals,
+    required this.currency,
+    required this.dailyBilled,
     required this.onSelectDay,
     required this.onTapSlot,
     required this.onTapAppointment,
@@ -1954,6 +2231,9 @@ class _WeekSchedule extends StatefulWidget {
   final GlobalKey gridKey;
   final void Function(List<DateTime> days, double colW) onGridLayout;
   final ({DateTime day, TimeOfDay starts, int durationMins})? draft;
+  final bool showBillableTotals;
+  final String currency;
+  final Map<DateTime, int> dailyBilled;
   final ValueChanged<DateTime> onSelectDay;
   final void Function(DateTime day, TimeOfDay time) onTapSlot;
   final void Function(({Appointment appointment, Client client}) row)
@@ -2368,7 +2648,22 @@ class _WeekScheduleState extends State<_WeekSchedule> {
             height: 72,
             child: Row(
               children: [
-                const SizedBox(width: _WeekSchedule._gutter),
+                SizedBox(
+                  width: _WeekSchedule._gutter,
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        'Device',
+                        style: TextStyle(fontSize: 9, color: c.inkMuted),
+                      ),
+                      Text(
+                        'clock',
+                        style: TextStyle(fontSize: 9, color: c.inkMuted),
+                      ),
+                    ],
+                  ),
+                ),
                 for (final day in days)
                   Expanded(
                     child: _DayHeading(
@@ -2385,6 +2680,12 @@ class _WeekScheduleState extends State<_WeekSchedule> {
               ],
             ),
           ),
+          if (widget.showBillableTotals)
+            _DailyBilledRow(
+              days: days,
+              currency: widget.currency,
+              dailyBilled: widget.dailyBilled,
+            ),
           SizedBox(
             height: viewportH,
             child: SingleChildScrollView(
@@ -2510,6 +2811,95 @@ class _WeekScheduleState extends State<_WeekSchedule> {
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _DailyBilledRow extends StatelessWidget {
+  const _DailyBilledRow({
+    required this.days,
+    required this.currency,
+    required this.dailyBilled,
+  });
+
+  final List<DateTime> days;
+  final String currency;
+  final Map<DateTime, int> dailyBilled;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    final code = currency.trim().isEmpty ? 'HKD' : currency.trim().toUpperCase();
+    return Container(
+      height: 36,
+      decoration: BoxDecoration(
+        color: c.pink50.withValues(alpha: 0.55),
+        border: Border(top: BorderSide(color: c.border)),
+      ),
+      child: Row(
+        children: [
+          SizedBox(
+            width: _WeekSchedule._gutter,
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Text(
+                  'Billed',
+                  style: TextStyle(
+                    fontSize: 10,
+                    height: 13 / 10,
+                    fontWeight: FontWeight.w600,
+                    color: c.pink950,
+                  ),
+                ),
+                Text(
+                  code,
+                  style: TextStyle(
+                    fontSize: 9,
+                    height: 11 / 9,
+                    fontWeight: FontWeight.w500,
+                    color: c.inkMuted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          for (final day in days)
+            Expanded(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  border: Border(left: BorderSide(color: c.border)),
+                ),
+                child: Center(
+                  child: _DailyBilledCell(
+                    amount: dailyBilled[_dateOnly(day)] ?? 0,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DailyBilledCell extends StatelessWidget {
+  const _DailyBilledCell({required this.amount});
+
+  final int amount;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    final hot = amount > 0;
+    return Text(
+      formatDailyBilledCell(amount),
+      style: TextStyle(
+        fontSize: 12,
+        height: 18 / 12,
+        fontWeight: hot ? FontWeight.w600 : FontWeight.w500,
+        color: hot ? c.pink950 : c.inkMuted,
       ),
     );
   }
