@@ -644,6 +644,7 @@ class _MatrixRow extends StatelessWidget {
   }
 }
 
+/// Figma `249:262`: h 32, r 6, border 1 `#e6dadd`, px 10, text 13/18 medium right.
 class _AmountCell extends StatelessWidget {
   const _AmountCell({
     required this.controller,
@@ -677,6 +678,8 @@ class _AmountCell extends StatelessWidget {
             ),
             decoration: InputDecoration(
               isDense: true,
+              // Avoid Material’s extra vertical inset that clipped inside 32px.
+              isCollapsed: true,
               hintText: emptyHint,
               hintStyle: const TextStyle(
                 fontSize: 11,
@@ -690,7 +693,6 @@ class _AmountCell extends StatelessWidget {
                 horizontal: 10,
                 vertical: 6,
               ),
-              constraints: const BoxConstraints(minHeight: 32, maxHeight: 32),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(6),
                 borderSide: BorderSide(
