@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
 import '../../data/auth.dart';
+import '../../data/calendar_billing.dart';
 import '../../data/database.dart';
 import '../../data/database_provider.dart';
 import '../../data/org.dart';
 import '../../data/org_directory.dart';
+import '../../data/visit_reason_prices.dart';
 import '../../theme/theme.dart';
 import '../../widgets/empty_state.dart';
 import '../appointments/appointment_agenda_row.dart';
@@ -47,6 +49,7 @@ class CalendarScreen extends StatefulWidget {
 class _CalendarScreenState extends State<CalendarScreen> {
   late DateTime _month;
   late DateTime _selected;
+  bool _showBillableTotals = true;
 
   bool _rosterStarted = false;
   String _selfUid = '';
@@ -268,15 +271,25 @@ class _CalendarScreenState extends State<CalendarScreen> {
     final monthStart = DateTime(_month.year, _month.month);
     final monthEnd = DateTime(_month.year, _month.month + 1);
 
+    final c = PelviColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('Calendar'),
         actions: [
           Padding(
+            padding: const EdgeInsets.only(right: PelviSpace.xs),
+            child: Center(
+              child: _MobileBillableToggle(
+                value: _showBillableTotals,
+                onChanged: (v) => setState(() => _showBillableTotals = v),
+              ),
+            ),
+          ),
+          Padding(
             padding: const EdgeInsets.only(right: PelviSpace.sm),
             child: Center(
               child: Material(
-                color: PelviColors.of(context).surface,
+                color: c.surface,
                 borderRadius: BorderRadius.circular(PelviRadius.sm),
                 child: InkWell(
                   onTap: _openPractitionerFilter,
@@ -286,7 +299,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(PelviRadius.sm),
-                      border: Border.all(color: PelviColors.of(context).border),
+                      border: Border.all(color: c.border),
                     ),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -295,14 +308,14 @@ class _CalendarScreenState extends State<CalendarScreen> {
                           _filterButtonLabel,
                           style: text.labelLarge?.copyWith(
                             fontWeight: FontWeight.w600,
-                            color: PelviColors.of(context).ink,
+                            color: c.ink,
                           ),
                         ),
                         const SizedBox(width: 4),
                         Icon(
                           Icons.filter_list,
                           size: 18,
-                          color: PelviColors.of(context).inkMuted,
+                          color: c.inkMuted,
                         ),
                       ],
                     ),
@@ -317,221 +330,316 @@ class _CalendarScreenState extends State<CalendarScreen> {
         stream: db.watchDefaultAppointmentMinutes(),
         builder: (context, minsSnap) {
           final defaultMinutes = minsSnap.data ?? 60;
-          return StreamBuilder(
-            stream: db.watchAppointmentsWithClientOnDay(_selected),
-            builder: (context, daySnap) {
-              final rows = daySnap.data == null
-                  ? null
-                  : _filteredRows(daySnap.data!);
-              final now = DateTime.now();
-              final isToday = _sameDay(_selected, today);
-
-              return CustomScrollView(
-                slivers: [
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        PelviSpace.sm,
-                        PelviSpace.md,
-                        PelviSpace.sm,
-                        PelviSpace.sm,
-                      ),
-                      child: Row(
-                        children: [
-                          IconButton(
-                            tooltip: 'Previous month',
-                            onPressed: () => _shiftMonth(-1),
-                            icon: Icon(
-                              Icons.chevron_left,
-                              color: PelviColors.of(context).ink,
-                            ),
-                          ),
-                          Expanded(
-                            child: Text(
-                              '${_monthNames[_month.month - 1]} ${_month.year}',
-                              textAlign: TextAlign.center,
-                              style: text.titleLarge?.copyWith(fontSize: 18),
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: 'Next month',
-                            onPressed: () => _shiftMonth(1),
-                            icon: Icon(
-                              Icons.chevron_right,
-                              color: PelviColors.of(context).ink,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+          return StreamBuilder<String?>(
+            stream: db.watchSetting(AppDatabase.visitReasonTemplatesKey),
+            builder: (context, catalogSnap) {
+              final catalog = parseVisitReasonCatalog(catalogSnap.data);
+              return StreamBuilder(
+                stream: db.watchAppointmentsWithClientInRange(
+                  // Leading/trailing week the grid shows outside this month.
+                  DateTime(
+                    monthStart.year,
+                    monthStart.month,
+                    monthStart.day - 6,
                   ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: PelviSpace.page,
-                      ),
-                      child: Row(
-                        children: [
-                          for (final letter in _weekdayLetters)
-                            Expanded(
-                              child: Center(
-                                child: Text(letter, style: text.labelMedium),
+                  DateTime(
+                    monthEnd.year,
+                    monthEnd.month,
+                    monthEnd.day + 6,
+                  ),
+                ),
+                builder: (context, monthSnap) {
+                  final monthRows = _filteredRows(
+                    monthSnap.data ?? const [],
+                  );
+                  final counts = _countsFromRows(monthRows);
+                  final now = DateTime.now();
+                  final billables = billableAppointmentsInMonth(
+                    appointments: [
+                      for (final row in monthRows) row.appointment,
+                    ],
+                    catalog: catalog,
+                    month: _month,
+                    defaultMinutes: defaultMinutes,
+                  );
+                  final billing = computeMonthBillingTotals(
+                    billables: billables,
+                    month: _month,
+                    now: now,
+                  );
+                  final dailyBilled = dailyBilledTotals(
+                    billables: billables,
+                    now: now,
+                  );
+                  final selectedBilled =
+                      dailyBilled[_dateOnly(_selected)] ?? 0;
+                  final currency = catalog.currency;
+
+                  return StreamBuilder(
+                    stream: db.watchAppointmentsWithClientOnDay(_selected),
+                    builder: (context, daySnap) {
+                      final rows = daySnap.data == null
+                          ? null
+                          : _filteredRows(daySnap.data!);
+                      final isToday = _sameDay(_selected, today);
+
+                      return CustomScrollView(
+                        slivers: [
+                          if (_showBillableTotals)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  PelviSpace.page,
+                                  PelviSpace.md,
+                                  PelviSpace.page,
+                                  0,
+                                ),
+                                child: _MobileBillingSummary(
+                                  month: _month,
+                                  currency: currency,
+                                  billed: billing.billed,
+                                  projected: billing.projected,
+                                ),
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(
-                    child: SizedBox(height: PelviSpace.xs),
-                  ),
-                  SliverToBoxAdapter(
-                    child: StreamBuilder(
-                      stream: db.watchAppointmentsWithClientInRange(
-                        // Leading/trailing week the grid shows outside this month.
-                        DateTime(
-                          monthStart.year,
-                          monthStart.month,
-                          monthStart.day - 6,
-                        ),
-                        DateTime(
-                          monthEnd.year,
-                          monthEnd.month,
-                          monthEnd.day + 6,
-                        ),
-                      ),
-                      builder: (context, snap) {
-                        final counts = _countsFromRows(
-                          snap.data ?? const [],
-                        );
-                        return _MonthGrid(
-                          month: _month,
-                          selected: _selected,
-                          today: today,
-                          counts: counts,
-                          onSelect: (day) => setState(() => _selected = day),
-                        );
-                      },
-                    ),
-                  ),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        PelviSpace.page,
-                        PelviSpace.sm,
-                        PelviSpace.page,
-                        PelviSpace.md,
-                      ),
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: PelviSpace.md,
-                          vertical: PelviSpace.sm + 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: PelviColors.of(context).surfaceMuted,
-                          borderRadius:
-                              BorderRadius.circular(PelviRadius.md),
-                          border: Border.all(
-                            color: PelviColors.of(context).border,
-                          ),
-                        ),
-                        child: Text(
-                          'Tap a day to see appointments',
-                          style: text.labelMedium,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SliverToBoxAdapter(child: Divider(height: 1)),
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(
-                        PelviSpace.page,
-                        PelviSpace.md,
-                        PelviSpace.page,
-                        PelviSpace.sm,
-                      ),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              formatNoteDate(_selected),
-                              style: text.labelLarge,
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: EdgeInsets.fromLTRB(
+                                PelviSpace.page,
+                                _showBillableTotals
+                                    ? 22
+                                    : PelviSpace.md,
+                                PelviSpace.page,
+                                0,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BoxDecoration(
+                                  color: c.surface,
+                                  borderRadius:
+                                      BorderRadius.circular(PelviRadius.lg),
+                                  border: Border.all(color: c.border),
+                                ),
+                                child: Padding(
+                                  padding: const EdgeInsets.all(PelviSpace.md),
+                                  child: Column(
+                                    children: [
+                                      Row(
+                                        children: [
+                                          IconButton(
+                                            tooltip: 'Previous month',
+                                            onPressed: () => _shiftMonth(-1),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            icon: Icon(
+                                              Icons.chevron_left,
+                                              color: c.ink,
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Text(
+                                              '${_monthNames[_month.month - 1]} ${_month.year}',
+                                              textAlign: TextAlign.center,
+                                              style: text.titleLarge
+                                                  ?.copyWith(fontSize: 19),
+                                            ),
+                                          ),
+                                          IconButton(
+                                            tooltip: 'Next month',
+                                            onPressed: () => _shiftMonth(1),
+                                            visualDensity:
+                                                VisualDensity.compact,
+                                            icon: Icon(
+                                              Icons.chevron_right,
+                                              color: c.ink,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: PelviSpace.md),
+                                      Row(
+                                        children: [
+                                          for (final letter
+                                              in _weekdayLetters)
+                                            Expanded(
+                                              child: Center(
+                                                child: Text(
+                                                  letter,
+                                                  style: text.labelMedium
+                                                      ?.copyWith(
+                                                    color: c.inkMuted,
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: PelviSpace.sm),
+                                      _MonthGrid(
+                                        month: _month,
+                                        selected: _selected,
+                                        today: today,
+                                        counts: counts,
+                                        showBillableTotals:
+                                            _showBillableTotals,
+                                        dailyBilled: dailyBilled,
+                                        onSelect: (day) => setState(
+                                          () => _selected = day,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
-                          TextButton(
-                            onPressed: _openNewAppointment,
-                            style: TextButton.styleFrom(
-                              foregroundColor:
-                                  PelviColors.of(context).pink700,
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                PelviSpace.page,
+                                PelviSpace.md,
+                                PelviSpace.page,
+                                PelviSpace.md,
+                              ),
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.touch_app_outlined,
+                                    size: 14,
+                                    color: c.inkMuted,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      _showBillableTotals
+                                          ? 'Tap a day to see appointments · \$ = billed ($currency)'
+                                          : 'Tap a day to see appointments',
+                                      style: text.labelMedium?.copyWith(
+                                        fontSize: 11,
+                                        color: c.inkMuted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
-                            child: const Text('Add'),
                           ),
-                        ],
-                      ),
-                    ),
-                  ),
-                  if (rows == null)
-                    SliverFillRemaining(
-                      hasScrollBody: false,
-                      child: Center(
-                        child: CircularProgressIndicator(
-                          color: PelviColors.of(context).pink700,
-                        ),
-                      ),
-                    )
-                  else if (rows.isEmpty)
-                    SliverToBoxAdapter(
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(
-                          PelviSpace.page,
-                          PelviSpace.sm,
-                          PelviSpace.page,
-                          PelviSpace.lg,
-                        ),
-                        child: DashedEmptyWell(
-                          message: 'No appointments this day.',
-                          ctaLabel: 'Add appointment',
-                          onCta: _openNewAppointment,
-                        ),
-                      ),
-                    )
-                  else
-                    SliverList.separated(
-                      itemCount: rows.length,
-                      separatorBuilder: (_, __) => const Divider(height: 1),
-                      itemBuilder: (context, index) {
-                        final row = rows[index];
-                        final past =
-                            isToday && row.appointment.startsAt.isBefore(now);
-                        final multi = _filterUids.length > 1;
-                        final uid = row.appointment.practitionerUid.isEmpty
-                            ? _selfUid
-                            : row.appointment.practitionerUid;
-                        return AppointmentAgendaRow(
-                          appointment: row.appointment,
-                          client: row.client,
-                          past: past,
-                          defaultMinutes: defaultMinutes,
-                          railColor: multi
-                              ? practitionerColors(
-                                  c: PelviColors.of(context),
-                                  uid: uid,
-                                  selfUid: _selfUid,
-                                  rosterUids: [
-                                    for (final m in _bookableMembers) m.uid,
+                          SliverToBoxAdapter(
+                            child: Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                PelviSpace.page,
+                                0,
+                                PelviSpace.page,
+                                PelviSpace.sm,
+                              ),
+                              child: Row(
+                                children: [
+                                  Flexible(
+                                    child: Text(
+                                      formatNoteDate(_selected),
+                                      style: text.labelLarge,
+                                    ),
+                                  ),
+                                  if (_showBillableTotals) ...[
+                                    const SizedBox(width: 8),
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: c.pink50,
+                                        borderRadius: BorderRadius.circular(5),
+                                      ),
+                                      child: Text(
+                                        'Billed ${formatBillableMoney(currency, selectedBilled)}',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          height: 16 / 11,
+                                          fontWeight: FontWeight.w500,
+                                          color: c.pink950,
+                                        ),
+                                      ),
+                                    ),
                                   ],
-                                ).accent
-                              : null,
-                          practitionerLabel: multi
-                              ? (_memberNames[uid] ??
-                                  (uid == _selfUid ? 'Me' : null))
-                              : null,
-                        );
-                      },
-                    ),
-                ],
+                                  TextButton(
+                                    onPressed: _openNewAppointment,
+                                    style: TextButton.styleFrom(
+                                      foregroundColor: c.pink700,
+                                    ),
+                                    child: const Text('Add'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          if (rows == null)
+                            SliverFillRemaining(
+                              hasScrollBody: false,
+                              child: Center(
+                                child: CircularProgressIndicator(
+                                  color: c.pink700,
+                                ),
+                              ),
+                            )
+                          else if (rows.isEmpty)
+                            SliverToBoxAdapter(
+                              child: Padding(
+                                padding: const EdgeInsets.fromLTRB(
+                                  PelviSpace.page,
+                                  PelviSpace.sm,
+                                  PelviSpace.page,
+                                  PelviSpace.lg,
+                                ),
+                                child: DashedEmptyWell(
+                                  message: 'No appointments this day.',
+                                  ctaLabel: 'Add appointment',
+                                  onCta: _openNewAppointment,
+                                ),
+                              ),
+                            )
+                          else
+                            SliverList.separated(
+                              itemCount: rows.length,
+                              separatorBuilder: (_, __) =>
+                                  const Divider(height: 1),
+                              itemBuilder: (context, index) {
+                                final row = rows[index];
+                                final past = isToday &&
+                                    row.appointment.startsAt.isBefore(now);
+                                final multi = _filterUids.length > 1;
+                                final uid =
+                                    row.appointment.practitionerUid.isEmpty
+                                        ? _selfUid
+                                        : row.appointment.practitionerUid;
+                                return AppointmentAgendaRow(
+                                  appointment: row.appointment,
+                                  client: row.client,
+                                  past: past,
+                                  defaultMinutes: defaultMinutes,
+                                  railColor: multi
+                                      ? practitionerColors(
+                                          c: PelviColors.of(context),
+                                          uid: uid,
+                                          selfUid: _selfUid,
+                                          rosterUids: [
+                                            for (final m in _bookableMembers)
+                                              m.uid,
+                                          ],
+                                        ).accent
+                                      : null,
+                                  practitionerLabel: multi
+                                      ? (_memberNames[uid] ??
+                                          (uid == _selfUid ? 'Me' : null))
+                                      : null,
+                                );
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  );
+                },
               );
             },
           );
@@ -736,12 +844,193 @@ class _PractitionerFilterSheetState extends State<_PractitionerFilterSheet> {
   }
 }
 
+class _MobileBillableToggle extends StatelessWidget {
+  const _MobileBillableToggle({
+    required this.value,
+    required this.onChanged,
+  });
+
+  final bool value;
+  final ValueChanged<bool> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Material(
+      color: c.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(9),
+        side: BorderSide(color: c.border),
+      ),
+      child: InkWell(
+        onTap: () => onChanged(!value),
+        borderRadius: BorderRadius.circular(9),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                'Show billable totals',
+                style: TextStyle(
+                  fontSize: 11,
+                  height: 16 / 11,
+                  fontWeight: FontWeight.w600,
+                  color: c.ink,
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                height: 18,
+                width: 30,
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: Switch(
+                    value: value,
+                    onChanged: onChanged,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MobileBillingSummary extends StatelessWidget {
+  const _MobileBillingSummary({
+    required this.month,
+    required this.currency,
+    required this.billed,
+    required this.projected,
+  });
+
+  final DateTime month;
+  final String currency;
+  final int billed;
+  final int projected;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
+      decoration: BoxDecoration(
+        color: c.surface,
+        borderRadius: BorderRadius.circular(PelviRadius.lg),
+        border: Border.all(color: c.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            '${_monthNames[month.month - 1]} ${month.year} billing',
+            style: TextStyle(
+              fontSize: 13,
+              height: 18 / 13,
+              fontWeight: FontWeight.w600,
+              color: c.ink,
+            ),
+          ),
+          const SizedBox(height: 11),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: _MobileBillingMetric(
+                  label: 'Billed this month',
+                  amount: formatBillableMoney(currency, billed),
+                  caption: 'Already billed',
+                  accent: c.ink,
+                ),
+              ),
+              Container(width: 1, height: 62, color: c.border),
+              const SizedBox(width: 12),
+              Expanded(
+                child: _MobileBillingMetric(
+                  label: 'Projected month total',
+                  amount: formatBillableMoney(currency, projected),
+                  // Formula also adds revenue run-rate × remaining days.
+                  caption: 'Billed + remaining bookings',
+                  accent: c.pink950,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _MobileBillingMetric extends StatelessWidget {
+  const _MobileBillingMetric({
+    required this.label,
+    required this.amount,
+    required this.caption,
+    required this.accent,
+  });
+
+  final String label;
+  final String amount;
+  final String caption;
+  final Color accent;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = PelviColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 12,
+            height: 16 / 12,
+            fontWeight: FontWeight.w600,
+            color: accent,
+          ),
+        ),
+        const SizedBox(height: 3),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            amount,
+            style: TextStyle(
+              fontSize: 22,
+              height: 26 / 22,
+              fontWeight: FontWeight.w600,
+              color: accent,
+            ),
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          caption,
+          style: TextStyle(
+            fontSize: 11,
+            height: 15 / 11,
+            color: c.inkMuted,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _MonthGrid extends StatelessWidget {
   const _MonthGrid({
     required this.month,
     required this.selected,
     required this.today,
     required this.counts,
+    required this.showBillableTotals,
+    required this.dailyBilled,
     required this.onSelect,
   });
 
@@ -749,98 +1038,111 @@ class _MonthGrid extends StatelessWidget {
   final DateTime selected;
   final DateTime today;
   final Map<DateTime, int> counts;
+  final bool showBillableTotals;
+  final Map<DateTime, int> dailyBilled;
   final ValueChanged<DateTime> onSelect;
 
   @override
   Widget build(BuildContext context) {
     final text = Theme.of(context).textTheme;
+    final c = PelviColors.of(context);
     final first = DateTime(month.year, month.month);
     // Sunday-first: weekday % 7 → col (Sun=0 … Sat=6).
     final leading = first.weekday % 7;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
     final cellCount = ((leading + daysInMonth + 6) ~/ 7) * 7;
+    final cellH = showBillableTotals ? 64.0 : 52.0;
 
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: PelviSpace.page),
-      child: Column(
-        children: [
-          for (var row = 0; row < cellCount ~/ 7; row++)
-            Row(
-              children: [
-                for (var col = 0; col < 7; col++)
-                  Expanded(
-                    child: Builder(
-                      builder: (context) {
-                        final index = row * 7 + col;
-                        final dayNum = index - leading + 1;
-                        final inMonth =
-                            dayNum >= 1 && dayNum <= daysInMonth;
-                        // DateTime normalizes day 0 and day 32 into adjacent months.
-                        final day = DateTime(month.year, month.month, dayNum);
-                        final count = counts[day] ?? 0;
-                        final isSelected = _sameDay(day, selected);
-                        final isToday = _sameDay(day, today);
+    return Column(
+      children: [
+        for (var row = 0; row < cellCount ~/ 7; row++)
+          Row(
+            children: [
+              for (var col = 0; col < 7; col++)
+                Expanded(
+                  child: Builder(
+                    builder: (context) {
+                      final index = row * 7 + col;
+                      final dayNum = index - leading + 1;
+                      final inMonth = dayNum >= 1 && dayNum <= daysInMonth;
+                      // DateTime normalizes day 0 and day 32 into adjacent months.
+                      final day = DateTime(month.year, month.month, dayNum);
+                      final count = counts[day] ?? 0;
+                      final billed = dailyBilled[_dateOnly(day)] ?? 0;
+                      final isSelected = _sameDay(day, selected);
+                      final isToday = _sameDay(day, today);
 
-                        return Padding(
-                          padding: const EdgeInsets.all(2),
-                          child: Material(
-                            color: isSelected
-                                ? PelviColors.of(context).pink50
-                                : Colors.transparent,
-                            borderRadius: BorderRadius.circular(PelviRadius.md),
-                            child: InkWell(
-                              onTap: () => onSelect(day),
-                              borderRadius:
-                                  BorderRadius.circular(PelviRadius.md),
-                              splashColor: PelviColors.of(context).surfaceMuted,
-                              highlightColor:
-                                  PelviColors.of(context).surfaceMuted,
-                              child: SizedBox(
-                                height: 52,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Text(
-                                      '${day.day}',
-                                      style: text.labelLarge?.copyWith(
-                                        fontWeight: FontWeight.w600,
-                                        color: isSelected
-                                            ? PelviColors.of(context).pink700
-                                            : inMonth
-                                                ? PelviColors.of(context).ink
-                                                : PelviColors.of(context)
-                                                    .inkMuted,
-                                        decoration: isToday && !isSelected
-                                            ? TextDecoration.underline
-                                            : TextDecoration.none,
-                                        decorationColor:
-                                            PelviColors.of(context).inkMuted,
+                      return Padding(
+                        padding: const EdgeInsets.all(2),
+                        child: Material(
+                          color: isSelected ? c.pink50 : Colors.transparent,
+                          borderRadius: BorderRadius.circular(PelviRadius.md),
+                          child: InkWell(
+                            onTap: () => onSelect(day),
+                            borderRadius:
+                                BorderRadius.circular(PelviRadius.md),
+                            splashColor: c.surfaceMuted,
+                            highlightColor: c.surfaceMuted,
+                            child: SizedBox(
+                              height: cellH,
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  Text(
+                                    '${day.day}',
+                                    style: text.labelLarge?.copyWith(
+                                      fontWeight: FontWeight.w600,
+                                      color: isSelected
+                                          ? c.pink700
+                                          : inMonth
+                                              ? c.ink
+                                              : c.inkMuted,
+                                      decoration: isToday && !isSelected
+                                          ? TextDecoration.underline
+                                          : TextDecoration.none,
+                                      decorationColor: c.inkMuted,
+                                    ),
+                                  ),
+                                  Text(
+                                    count > 0 ? '$count' : ' ',
+                                    style: text.labelSmall?.copyWith(
+                                      fontSize: 11,
+                                      height: 1.2,
+                                      fontWeight: FontWeight.w500,
+                                      color: count > 0
+                                          ? c.inkMuted
+                                          : Colors.transparent,
+                                    ),
+                                  ),
+                                  if (showBillableTotals && billed > 0)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 1),
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          formatDailyBilledCell(billed),
+                                          maxLines: 1,
+                                          style: TextStyle(
+                                            fontSize: 9,
+                                            height: 11 / 9,
+                                            fontWeight: FontWeight.w600,
+                                            color: c.pink950,
+                                          ),
+                                        ),
                                       ),
                                     ),
-                                    Text(
-                                      count > 0 ? '$count' : ' ',
-                                      style: text.labelSmall?.copyWith(
-                                        fontSize: 11,
-                                        height: 1.2,
-                                        fontWeight: FontWeight.w500,
-                                        color: count > 0
-                                            ? PelviColors.of(context).inkMuted
-                                            : Colors.transparent,
-                                      ),
-                                    ),
-                                  ],
-                                ),
+                                ],
                               ),
                             ),
                           ),
-                        );
-                      },
-                    ),
+                        ),
+                      );
+                    },
                   ),
-              ],
-            ),
-        ],
-      ),
+                ),
+            ],
+          ),
+      ],
     );
   }
 }
