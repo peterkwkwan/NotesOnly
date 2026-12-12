@@ -110,6 +110,16 @@ List<BillableAppointment> billableAppointmentsInMonth({
   return out;
 }
 
+/// Practitioner payout share of a billable amount (`percent` 0–100).
+///
+/// Unset callers should pass 100. Uses the same `.round()` style as projected.
+int applyPractitionerPayout(int billableAmount, int payoutPercent) {
+  final p = payoutPercent < 0 ? 0 : (payoutPercent > 100 ? 100 : payoutPercent);
+  if (p >= 100) return billableAmount;
+  if (p <= 0) return 0;
+  return (billableAmount * p / 100).round();
+}
+
 /// Revenue run-rate projection for the visible billing month.
 ///
 /// - **billed**: sum of prices for billable appointments that are completed
@@ -119,10 +129,14 @@ List<BillableAppointment> billableAppointmentsInMonth({
 ///   `avgRevenuePerDay = billed / daysElapsed` and `daysElapsed` is the number
 ///   of calendar days from month start through [now] (clamped to the month;
 ///   0 for a future month, full month length for a past month).
+///
+/// [payoutPercent] scales billed / booked / projected after those sums
+/// (same % for projected). Default 100 = full billable.
 MonthBillingTotals computeMonthBillingTotals({
   required List<BillableAppointment> billables,
   required DateTime month,
   required DateTime now,
+  int payoutPercent = 100,
 }) {
   final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
   final monthStart = DateTime(month.year, month.month);
@@ -148,9 +162,9 @@ MonthBillingTotals computeMonthBillingTotals({
   final projected = bookedMonth + (avg * remainingDays).round();
 
   return MonthBillingTotals(
-    billed: billed,
-    bookedMonth: bookedMonth,
-    projected: projected,
+    billed: applyPractitionerPayout(billed, payoutPercent),
+    bookedMonth: applyPractitionerPayout(bookedMonth, payoutPercent),
+    projected: applyPractitionerPayout(projected, payoutPercent),
     avgRevenuePerDay: avg,
     daysElapsed: daysElapsed,
     remainingDays: remainingDays,
@@ -161,6 +175,7 @@ MonthBillingTotals computeMonthBillingTotals({
 Map<DateTime, int> dailyBilledTotals({
   required List<BillableAppointment> billables,
   required DateTime now,
+  int payoutPercent = 100,
 }) {
   final out = <DateTime, int>{};
   for (final row in billables) {
@@ -172,7 +187,11 @@ Map<DateTime, int> dailyBilledTotals({
     );
     out[day] = (out[day] ?? 0) + row.amount;
   }
-  return out;
+  if (payoutPercent == 100) return out;
+  return {
+    for (final e in out.entries)
+      e.key: applyPractitionerPayout(e.value, payoutPercent),
+  };
 }
 
 /// Figma-style money label: `HK$3,050` for HKD, else `USD 3,050`.

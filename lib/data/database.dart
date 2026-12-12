@@ -506,6 +506,10 @@ class AppDatabase extends _$AppDatabase {
   static const appointmentDurationChoices = <int>[30, 45, 60, 90, 120];
   /// Clinic visit-reason names and prices. Owner/admin edit.
   static const visitReasonTemplatesKey = 'visit_reason_templates';
+  /// Org-wide practitioner payout as % of visit billable (0–100).
+  /// Unset/empty → 100 so calendar totals match full billable.
+  static const practitionerPayoutPercentKey = 'practitioner_payout_percent';
+  static const defaultPractitionerPayoutPercent = 100;
   static const clinicHoursStartKey = 'clinic_hours_start';
   static const clinicHoursEndKey = 'clinic_hours_end';
   static const defaultClinicHoursStart = '09:00';
@@ -767,6 +771,33 @@ class AppDatabase extends _$AppDatabase {
   Future<void> setRecallDays(int days) async {
     final clamped = days < 0 ? 0 : days;
     await setSetting(recallDaysKey, '$clamped');
+  }
+
+  /// Practitioner share of billable (0–100). Unset → 100.
+  static int parsePractitionerPayoutPercent(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return defaultPractitionerPayoutPercent;
+    final n = int.tryParse(trimmed);
+    if (n == null) return defaultPractitionerPayoutPercent;
+    if (n < 0) return 0;
+    if (n > 100) return 100;
+    return n;
+  }
+
+  Future<int> getPractitionerPayoutPercent() async {
+    return parsePractitionerPayoutPercent(
+      await getSetting(practitionerPayoutPercentKey),
+    );
+  }
+
+  Future<void> setPractitionerPayoutPercent(int percent) async {
+    final clamped = percent < 0 ? 0 : (percent > 100 ? 100 : percent);
+    await setSetting(practitionerPayoutPercentKey, '$clamped');
+  }
+
+  Stream<int> watchPractitionerPayoutPercent() {
+    return watchSetting(practitionerPayoutPercentKey)
+        .map(parsePractitionerPayoutPercent);
   }
 
   Stream<int>? _recallDaysStream;

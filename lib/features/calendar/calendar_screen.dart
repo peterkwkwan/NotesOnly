@@ -334,6 +334,11 @@ class _CalendarScreenState extends State<CalendarScreen> {
             stream: db.watchSetting(AppDatabase.visitReasonTemplatesKey),
             builder: (context, catalogSnap) {
               final catalog = parseVisitReasonCatalog(catalogSnap.data);
+              return StreamBuilder<int>(
+                stream: db.watchPractitionerPayoutPercent(),
+                builder: (context, payoutSnap) {
+              final payoutPercent = payoutSnap.data ??
+                  AppDatabase.defaultPractitionerPayoutPercent;
               return StreamBuilder(
                 stream: db.watchAppointmentsWithClientInRange(
                   // Leading/trailing week the grid shows outside this month.
@@ -366,10 +371,12 @@ class _CalendarScreenState extends State<CalendarScreen> {
                     billables: billables,
                     month: _month,
                     now: now,
+                    payoutPercent: payoutPercent,
                   );
                   final dailyBilled = dailyBilledTotals(
                     billables: billables,
                     now: now,
+                    payoutPercent: payoutPercent,
                   );
                   final selectedBilled =
                       dailyBilled[_dateOnly(_selected)] ?? 0;
@@ -512,7 +519,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                                   Expanded(
                                     child: Text(
                                       _showBillableTotals
-                                          ? 'Tap a day to see appointments · \$ = billed ($currency)'
+                                          ? 'Tap a day to see appointments · \$ = practitioner payout ($currency)'
                                           : 'Tap a day to see appointments',
                                       style: text.labelMedium?.copyWith(
                                         fontSize: 11,
@@ -552,7 +559,7 @@ class _CalendarScreenState extends State<CalendarScreen> {
                                         borderRadius: BorderRadius.circular(5),
                                       ),
                                       child: Text(
-                                        'Billed ${formatBillableMoney(currency, selectedBilled)}',
+                                        'Payout ${formatBillableMoney(currency, selectedBilled)}',
                                         style: TextStyle(
                                           fontSize: 11,
                                           height: 16 / 11,
@@ -639,6 +646,8 @@ class _CalendarScreenState extends State<CalendarScreen> {
                       );
                     },
                   );
+                },
+              );
                 },
               );
             },
@@ -928,7 +937,7 @@ class _MobileBillingSummary extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${_monthNames[month.month - 1]} ${month.year} billing',
+            '${_monthNames[month.month - 1]} ${month.year} practitioner payout',
             style: TextStyle(
               fontSize: 13,
               height: 18 / 13,
@@ -942,9 +951,9 @@ class _MobileBillingSummary extends StatelessWidget {
             children: [
               Expanded(
                 child: _MobileBillingMetric(
-                  label: 'Billed this month',
+                  label: 'Practitioner billed',
                   amount: formatBillableMoney(currency, billed),
-                  caption: 'Already billed',
+                  caption: 'Payout share of billed',
                   accent: c.ink,
                 ),
               ),
@@ -952,10 +961,10 @@ class _MobileBillingSummary extends StatelessWidget {
               const SizedBox(width: 12),
               Expanded(
                 child: _MobileBillingMetric(
-                  label: 'Projected month total',
+                  label: 'Practitioner projected',
                   amount: formatBillableMoney(currency, projected),
                   // Formula also adds revenue run-rate × remaining days.
-                  caption: 'Billed + remaining bookings',
+                  caption: 'Payout share of projected',
                   accent: c.pink950,
                 ),
               ),

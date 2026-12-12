@@ -139,6 +139,12 @@ void main() {
     expect(await db.getPractitionerName(), 'Amber Health');
     expect(AppDatabase.isCloudSyncedSetting(AppDatabase.clinicNameKey), isTrue);
     expect(
+      AppDatabase.isCloudSyncedSetting(
+        AppDatabase.practitionerPayoutPercentKey,
+      ),
+      isTrue,
+    );
+    expect(
       AppDatabase.isCloudSyncedSetting(AppDatabase.practitionerNameKey),
       isFalse,
     );

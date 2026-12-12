@@ -963,6 +963,9 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           AppDatabase.visitReasonTemplatesKey,
                         ),
                         builder: (context, catalogSnap) {
+                          return StreamBuilder<int>(
+                            stream: db.watchPractitionerPayoutPercent(),
+                            builder: (context, payoutSnap) {
                           return StreamBuilder(
                             stream: _appointments(db),
                             builder: (context, apptSnap) {
@@ -983,6 +986,8 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           );
                           final catalog =
                               parseVisitReasonCatalog(catalogSnap.data);
+                          final payoutPercent = payoutSnap.data ??
+                              AppDatabase.defaultPractitionerPayoutPercent;
                           final now = DateTime.now();
                           final monthAppts = [
                             for (final row in rows) row.appointment,
@@ -997,6 +1002,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                             billables: billables,
                             month: _billingMonth,
                             now: now,
+                            payoutPercent: payoutPercent,
                           );
                           // Daily strip covers visible days even when a week
                           // spans two months (month card stays on billing month).
@@ -1019,6 +1025,7 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           final dailyBilled = dailyBilledTotals(
                             billables: dailySource,
                             now: now,
+                            payoutPercent: payoutPercent,
                           );
                           final draft = _panelOpen && _reassign == null
                               ? (
@@ -1415,6 +1422,8 @@ class _WebCalendarPageState extends State<WebCalendarPage> {
                           );
                             },
                           );
+                            },
+                          );
                         },
                       );
                     },
@@ -1621,7 +1630,7 @@ class _BillingSummary extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = PelviColors.of(context);
     final title =
-        '${_monthNames[month.month - 1]} ${month.year} billing';
+        '${_monthNames[month.month - 1]} ${month.year} practitioner payout';
     return Container(
       height: 96,
       padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -1654,9 +1663,9 @@ class _BillingSummary extends StatelessWidget {
           const SizedBox(width: 20),
           Expanded(
             child: _BillingMetric(
-              label: 'Billed this month',
+              label: 'Practitioner billed',
               amount: formatBillableMoney(currency, billed),
-              caption: 'From appointments already billed',
+              caption: 'Payout share of appointments already billed',
               accent: c.ink,
             ),
           ),
@@ -1664,10 +1673,10 @@ class _BillingSummary extends StatelessWidget {
           const SizedBox(width: 20),
           Expanded(
             child: _BillingMetric(
-              label: 'Projected month total',
+              label: 'Practitioner projected',
               amount: formatBillableMoney(currency, projected),
               // Formula also adds revenue run-rate × remaining days (see calendar_billing.dart).
-              caption: 'Billed so far + remaining booked appointments',
+              caption: 'Payout share of projected month total',
               accent: c.pink950,
             ),
           ),
@@ -2845,7 +2854,7 @@ class _DailyBilledRow extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Text(
-                  'Billed',
+                  'Payout',
                   style: TextStyle(
                     fontSize: 10,
                     height: 13 / 10,

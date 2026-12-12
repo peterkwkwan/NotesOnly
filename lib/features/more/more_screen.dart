@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../../data/auth.dart';
@@ -61,6 +62,21 @@ class MoreScreen extends StatelessWidget {
     );
     if (picked == null) return;
     await db.setRecallDays(picked);
+  }
+
+  Future<void> _editPractitionerPayout(BuildContext context) async {
+    final db = AppDatabaseProvider.of(context);
+    final current = await db.getPractitionerPayoutPercent();
+    if (!context.mounted) return;
+    final saved = await showDialog<int>(
+      context: context,
+      builder: (_) => _PayoutPercentDialog(initialPercent: current),
+    );
+    if (saved == null) return;
+    await db.setPractitionerPayoutPercent(saved);
+    if (context.mounted) {
+      showPelviSnackBar(context, 'Practitioner payout set to $saved%');
+    }
   }
 
   Future<void> _editDuration(BuildContext context) async {
@@ -334,6 +350,20 @@ class MoreScreen extends StatelessWidget {
                   }
                   return Column(
                     children: [
+                      const Divider(height: 1),
+                      StreamBuilder<int>(
+                        stream: db.watchPractitionerPayoutPercent(),
+                        builder: (context, payoutSnap) {
+                          final pct = payoutSnap.data ??
+                              AppDatabase.defaultPractitionerPayoutPercent;
+                          return _TappableRow(
+                            title: 'Practitioner payout',
+                            subtitle:
+                                '$pct% of visit billable · calendar billed & projected',
+                            onTap: () => _editPractitionerPayout(context),
+                          );
+                        },
+                      ),
                       const Divider(height: 1),
                       _TappableRow(
                         title: 'Appointment Pricing',
@@ -816,6 +846,66 @@ class _SectionLabel extends StatelessWidget {
     return Text(
       label.toUpperCase(),
       style: Theme.of(context).textTheme.labelMedium,
+    );
+  }
+}
+
+class _PayoutPercentDialog extends StatefulWidget {
+  const _PayoutPercentDialog({required this.initialPercent});
+
+  final int initialPercent;
+
+  @override
+  State<_PayoutPercentDialog> createState() => _PayoutPercentDialogState();
+}
+
+class _PayoutPercentDialogState extends State<_PayoutPercentDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: '${widget.initialPercent}');
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _submit() {
+    final n = int.tryParse(_controller.text.trim());
+    if (n == null || n < 0 || n > 100) return;
+    Navigator.pop(context, n);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('Practitioner payout'),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        keyboardType: TextInputType.number,
+        inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+        decoration: const InputDecoration(
+          hintText: '0–100',
+          suffixText: '%',
+          helperText: 'Percent of visit billable paid to the practitioner',
+        ),
+        onSubmitted: (_) => _submit(),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: _submit,
+          child: const Text('Save'),
+        ),
+      ],
     );
   }
 }

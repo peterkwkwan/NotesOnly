@@ -148,4 +148,57 @@ void main() {
     expect(formatDailyBilledCell(0), '0');
     expect(formatDailyBilledCell(3050), '\$3,050');
   });
+
+  test('payout percent scales billed and projected the same way', () {
+    final month = DateTime(2026, 11);
+    final now = DateTime(2026, 11, 12, 15);
+    final billables = [
+      BillableAppointment(
+        startsAt: DateTime(2026, 11, 3, 10),
+        amount: 1900,
+        status: AppointmentStatus.scheduled,
+      ),
+      BillableAppointment(
+        startsAt: DateTime(2026, 11, 6, 14),
+        amount: 1900,
+        status: AppointmentStatus.completed,
+      ),
+      BillableAppointment(
+        startsAt: DateTime(2026, 11, 20, 10),
+        amount: 1400,
+        status: AppointmentStatus.scheduled,
+      ),
+    ];
+    final full = computeMonthBillingTotals(
+      billables: billables,
+      month: month,
+      now: now,
+    );
+    final half = computeMonthBillingTotals(
+      billables: billables,
+      month: month,
+      now: now,
+      payoutPercent: 50,
+    );
+    expect(applyPractitionerPayout(3800, 50), 1900);
+    expect(half.billed, applyPractitionerPayout(full.billed, 50));
+    expect(half.projected, applyPractitionerPayout(full.projected, 50));
+    expect(half.bookedMonth, applyPractitionerPayout(full.bookedMonth, 50));
+
+    final daily = dailyBilledTotals(
+      billables: billables,
+      now: now,
+      payoutPercent: 60,
+    );
+    expect(daily[DateTime(2026, 11, 3)], applyPractitionerPayout(1900, 60));
+  });
+
+  test('unset payout defaults stay full billable', () {
+    expect(AppDatabase.parsePractitionerPayoutPercent(null), 100);
+    expect(AppDatabase.parsePractitionerPayoutPercent(''), 100);
+    expect(AppDatabase.parsePractitionerPayoutPercent('  '), 100);
+    expect(AppDatabase.parsePractitionerPayoutPercent('70'), 70);
+    expect(AppDatabase.parsePractitionerPayoutPercent('101'), 100);
+    expect(AppDatabase.parsePractitionerPayoutPercent('-1'), 0);
+  });
 }

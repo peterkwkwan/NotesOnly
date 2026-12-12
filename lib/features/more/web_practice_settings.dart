@@ -39,6 +39,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
 
   late final TextEditingController _clinicName;
   late final TextEditingController _recallDays;
+  late final TextEditingController _payoutPercent;
 
   bool _loaded = false;
   bool _applying = false;
@@ -48,6 +49,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
 
   String _snapClinicName = '';
   int _snapRecallDays = 30;
+  int _snapPayoutPercent = AppDatabase.defaultPractitionerPayoutPercent;
   bool _snapRecallNotifs = true;
   VisitReasonCatalog _snapReasons = const VisitReasonCatalog();
   VisitReasonCatalog _reasonsDraft = const VisitReasonCatalog();
@@ -60,6 +62,9 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     _clinicName = TextEditingController()..addListener(_onFieldChanged);
     _recallDays = TextEditingController(text: '30')
       ..addListener(_onFieldChanged);
+    _payoutPercent = TextEditingController(
+      text: '${AppDatabase.defaultPractitionerPayoutPercent}',
+    )..addListener(_onFieldChanged);
   }
 
   @override
@@ -76,6 +81,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     _scroll.dispose();
     _clinicName.dispose();
     _recallDays.dispose();
+    _payoutPercent.dispose();
     super.dispose();
   }
 
@@ -88,6 +94,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     final db = AppDatabaseProvider.of(context);
     final name = (await db.getClinicName()) ?? '';
     final recall = await db.getRecallDays();
+    final payout = await db.getPractitionerPayoutPercent();
     final notifs = await db.getRecallNotificationsEnabled();
     final reasons = parseVisitReasonCatalog(
       await db.getSetting(AppDatabase.visitReasonTemplatesKey),
@@ -96,6 +103,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     setState(() {
       _snapClinicName = name;
       _snapRecallDays = recall < 0 ? 30 : recall;
+      _snapPayoutPercent = payout;
       _snapRecallNotifs = notifs;
       if (!_reasonsTouched) {
         _snapReasons = reasons;
@@ -111,6 +119,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     _applying = true;
     _clinicName.text = _snapClinicName;
     _recallDays.text = '$_snapRecallDays';
+    _payoutPercent.text = '$_snapPayoutPercent';
     _recallNotifs = _snapRecallNotifs;
     _applying = false;
   }
@@ -137,6 +146,14 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
       showPelviSnackBar(context, 'Recall window must be a number of days');
       return;
     }
+    final payout = int.tryParse(_payoutPercent.text.trim());
+    if (payout == null || payout < 0 || payout > 100) {
+      showPelviSnackBar(
+        context,
+        'Practitioner payout must be a whole number from 0 to 100',
+      );
+      return;
+    }
     if (_reasonsTouched) {
       final err = visitReasonCatalogError(_reasonsDraft);
       if (err != null) {
@@ -147,6 +164,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
 
     await db.setClinicName(name);
     await db.setRecallDays(recall);
+    await db.setPractitionerPayoutPercent(payout);
     await db.setRecallNotificationsEnabled(_recallNotifs);
     if (_reasonsTouched) {
       await setVisitReasonTemplates(db, _reasonsDraft);
@@ -156,6 +174,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
     setState(() {
       _snapClinicName = name;
       _snapRecallDays = recall;
+      _snapPayoutPercent = payout;
       _snapRecallNotifs = _recallNotifs;
       if (_reasonsTouched) {
         _snapReasons = parseVisitReasonCatalog(
@@ -231,12 +250,23 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
                 label: 'Currency',
                 helper:
                     'Label on visit prices. Changing it does not change the amounts.',
-                showDivider: false,
                 control: DesktopSettingsDropdown<String>(
                   value: _reasonsDraft.currency,
                   width: 260,
                   items: _currencyItems(),
                   onChanged: _setCurrency,
+                ),
+              ),
+              DesktopSettingsRow(
+                label: 'Practitioner payout',
+                helper:
+                    'Percent of visit billable paid to the practitioner. Calendar billed and projected use this share. Unset defaults to 100%.',
+                showDivider: false,
+                control: DesktopSettingsTextControl(
+                  controller: _payoutPercent,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  suffixText: '%',
                 ),
               ),
             ],
