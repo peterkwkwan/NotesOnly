@@ -434,7 +434,7 @@ class _VisitReasonSettingsPageState extends State<VisitReasonSettingsPage> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Visit reasons'),
+        title: const Text('Appointment Pricing'),
         actions: [
           TextButton(
             onPressed: !_ready || !_dirty || _saving ? null : _save,

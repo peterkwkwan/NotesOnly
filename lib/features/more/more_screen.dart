@@ -336,7 +336,7 @@ class MoreScreen extends StatelessWidget {
                     children: [
                       const Divider(height: 1),
                       _TappableRow(
-                        title: 'Visit reasons',
+                        title: 'Appointment Pricing',
                         subtitle: 'Names and prices for this clinic',
                         onTap: () {
                           Navigator.of(context).push(

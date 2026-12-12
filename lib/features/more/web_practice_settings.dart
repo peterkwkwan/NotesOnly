@@ -247,7 +247,7 @@ class _WebPracticeSettingsState extends State<WebPracticeSettings> {
           child: PracticeMembersPanel(),
         ),
       _SettingsSection.visitReasons => _Panel(
-          title: 'Visit reasons',
+          title: 'Appointment Pricing',
           child: VisitReasonEditor(
             key: ValueKey(_reasonsRevision),
             initial: _reasonsDraft,
@@ -514,7 +514,7 @@ class _Subnav extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         item(_SettingsSection.members, 'Members'),
-        item(_SettingsSection.visitReasons, 'Visit reasons'),
+        item(_SettingsSection.visitReasons, 'Appointment Pricing'),
         item(_SettingsSection.recall, 'Recall management'),
         item(_SettingsSection.data, 'Data & backup'),
         item(_SettingsSection.preferences, 'General'),
