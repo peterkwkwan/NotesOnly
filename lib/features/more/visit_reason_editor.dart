@@ -416,6 +416,7 @@ class _ReasonMatrixState extends State<_ReasonMatrix> {
                   child: SizedBox(
                     width: tableWidth,
                     child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         _DurationHeader(currency: widget.currency),
                         _MatrixRow(
@@ -644,7 +645,11 @@ class _MatrixRow extends StatelessWidget {
   }
 }
 
-/// Figma `249:262`: h 32, r 6, border 1 `#e6dadd`, px 10, text 13/18 medium right.
+/// Figma `249:262`: flex-1 / size-full cell, h 32, r 6, border `#e6dadd`, px 10.
+///
+/// Border lives on [DecoratedBox] so the box fills the [Expanded] column on web;
+/// Material [TextField] + [InputDecoration.isCollapsed] can otherwise shrink-wrap
+/// to ~content width and leave stubby gaps between columns.
 class _AmountCell extends StatelessWidget {
   const _AmountCell({
     required this.controller,
@@ -665,56 +670,49 @@ class _AmountCell extends StatelessWidget {
         final tintOverride = overrideStyle && filled;
         return SizedBox(
           height: 32,
-          child: TextField(
-            controller: controller,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 13,
-              height: 18 / 13,
-              fontWeight: FontWeight.w500,
-              color: tintOverride ? _matrixAction : PelviColors.of(context).ink,
+          width: double.infinity,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              color: tintOverride ? _matrixOverrideFill : Colors.white,
+              borderRadius: BorderRadius.circular(6),
+              border: Border.all(
+                color: tintOverride
+                    ? _matrixOverrideBorder
+                    : _matrixFieldBorder,
+              ),
             ),
-            decoration: InputDecoration(
-              isDense: true,
-              // Avoid Material’s extra vertical inset that clipped inside 32px.
-              isCollapsed: true,
-              hintText: emptyHint,
-              hintStyle: const TextStyle(
-                fontSize: 11,
-                height: 18 / 11,
-                fontWeight: FontWeight.w400,
-                color: _matrixMuted,
+            child: TextField(
+              controller: controller,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 13,
+                height: 18 / 13,
+                fontWeight: FontWeight.w500,
+                color: tintOverride
+                    ? _matrixAction
+                    : PelviColors.of(context).ink,
               ),
-              filled: true,
-              fillColor: tintOverride ? _matrixOverrideFill : Colors.white,
-              contentPadding: const EdgeInsets.symmetric(
-                horizontal: 10,
-                vertical: 6,
-              ),
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: tintOverride
-                      ? _matrixOverrideBorder
-                      : _matrixFieldBorder,
+              decoration: InputDecoration(
+                isDense: true,
+                // Keep height fix: no Material vertical inset inside 32px.
+                isCollapsed: true,
+                hintText: emptyHint,
+                hintStyle: const TextStyle(
+                  fontSize: 11,
+                  height: 18 / 11,
+                  fontWeight: FontWeight.w400,
+                  color: _matrixMuted,
                 ),
-              ),
-              enabledBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: tintOverride
-                      ? _matrixOverrideBorder
-                      : _matrixFieldBorder,
+                filled: false,
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
                 ),
-              ),
-              focusedBorder: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(6),
-                borderSide: BorderSide(
-                  color: tintOverride ? _matrixAction : PelviColors.pink700,
-                  width: 1.5,
-                ),
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
               ),
             ),
           ),
