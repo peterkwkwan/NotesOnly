@@ -120,15 +120,31 @@ int applyPractitionerPayout(int billableAmount, int payoutPercent) {
   return (billableAmount * p / 100).round();
 }
 
+/// Count Mon–Fri from [from] through [to] inclusive (date-only).
+int _countWeekdaysInclusive(DateTime from, DateTime to) {
+  var day = DateTime(from.year, from.month, from.day);
+  final end = DateTime(to.year, to.month, to.day);
+  if (end.isBefore(day)) return 0;
+  var n = 0;
+  while (!day.isAfter(end)) {
+    if (day.weekday <= DateTime.friday) n++;
+    day = day.add(const Duration(days: 1));
+  }
+  return n;
+}
+
 /// Revenue run-rate projection for the visible billing month.
 ///
 /// - **billed**: sum of prices for billable appointments that are completed
 ///   or whose start is ≤ [now].
 /// - **bookedMonth**: sum of prices for every billable appointment in the month.
 /// - **projected**: `bookedMonth + avgRevenuePerDay × remainingDays`, where
-///   `avgRevenuePerDay = billed / daysElapsed` and `daysElapsed` is the number
-///   of calendar days from month start through [now] (clamped to the month;
-///   0 for a future month, full month length for a past month).
+///   `avgRevenuePerDay = billed / daysElapsed`. Day counts are **weekdays only**
+///   (Mon–Fri): `daysElapsed` is weekdays from month start through [now]
+///   (through the Friday before [now] when [now] is Sat/Sun); `remainingDays`
+///   is weekdays strictly after [now] through month end. Future month →
+///   elapsed 0 / all month weekdays remaining; past month → all weekdays
+///   elapsed / 0 remaining.
 ///
 /// [payoutPercent] scales billed / booked / projected after those sums
 /// (same % for projected). Default 100 = full billable.
@@ -138,9 +154,9 @@ MonthBillingTotals computeMonthBillingTotals({
   required DateTime now,
   int payoutPercent = 100,
 }) {
-  final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
   final monthStart = DateTime(month.year, month.month);
   final monthEnd = DateTime(month.year, month.month + 1);
+  final lastDay = DateTime(month.year, month.month + 1, 0);
 
   var billed = 0;
   var bookedMonth = 0;
@@ -150,14 +166,27 @@ MonthBillingTotals computeMonthBillingTotals({
   }
 
   final int daysElapsed;
+  final int remainingDays;
   if (now.isBefore(monthStart)) {
     daysElapsed = 0;
+    remainingDays = _countWeekdaysInclusive(monthStart, lastDay);
   } else if (!now.isBefore(monthEnd)) {
-    daysElapsed = daysInMonth;
+    daysElapsed = _countWeekdaysInclusive(monthStart, lastDay);
+    remainingDays = 0;
   } else {
-    daysElapsed = now.day;
+    final today = DateTime(now.year, now.month, now.day);
+    // Weekend: elapsed weekdays stop at the Friday before today.
+    final elapsedThrough = today.weekday == DateTime.saturday
+        ? today.subtract(const Duration(days: 1))
+        : today.weekday == DateTime.sunday
+            ? today.subtract(const Duration(days: 2))
+            : today;
+    daysElapsed = _countWeekdaysInclusive(monthStart, elapsedThrough);
+    remainingDays = _countWeekdaysInclusive(
+      today.add(const Duration(days: 1)),
+      lastDay,
+    );
   }
-  final remainingDays = daysInMonth - daysElapsed;
   final avg = daysElapsed == 0 ? 0.0 : billed / daysElapsed;
   final projected = bookedMonth + (avg * remainingDays).round();
 

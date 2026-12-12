@@ -91,9 +91,9 @@ void main() {
     );
   });
 
-  test('projected = booked month + billed/day × remaining days', () {
+  test('projected = booked month + billed/weekday × remaining weekdays', () {
     final month = DateTime(2026, 11);
-    // Nov 12 "today": 2 past @1900, 1 future @1400
+    // Thu Nov 12: 9 weekdays elapsed (Nov 2–12), 12 remaining (Nov 13–30)
     final now = DateTime(2026, 11, 12, 15);
     final billables = [
       BillableAppointment(
@@ -119,10 +119,21 @@ void main() {
     );
     expect(totals.billed, 3800);
     expect(totals.bookedMonth, 5200);
-    expect(totals.daysElapsed, 12);
-    expect(totals.remainingDays, 18);
-    // avg = 3800/12; projected = 5200 + round(3800/12*18)
-    expect(totals.projected, 5200 + (3800 / 12 * 18).round());
+    expect(totals.daysElapsed, 9);
+    expect(totals.remainingDays, 12);
+    // avg = 3800/9; projected = 5200 + round(3800/9*12)
+    expect(totals.projected, 5200 + (3800 / 9 * 12).round());
+  });
+
+  test('weekend now: elapsed stops at prior Friday', () {
+    // Sat Nov 14 → elapsed through Fri Nov 13 (10 weekdays); remaining from Sun
+    final totals = computeMonthBillingTotals(
+      billables: const [],
+      month: DateTime(2026, 11),
+      now: DateTime(2026, 11, 14, 10),
+    );
+    expect(totals.daysElapsed, 10);
+    expect(totals.remainingDays, 11);
   });
 
   test('past month has no run-rate remainder', () {
@@ -139,6 +150,7 @@ void main() {
     );
     expect(totals.billed, 1900);
     expect(totals.bookedMonth, 1900);
+    expect(totals.daysElapsed, 22); // all Oct weekdays
     expect(totals.remainingDays, 0);
     expect(totals.projected, 1900);
   });
